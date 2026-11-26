@@ -905,7 +905,7 @@ mod tests {
             })),
         )
         .unwrap();
-        let result: serde_json::Value = serde_json::from_slice(&result[1..]).unwrap();
+        let result = replay_json_solution(n, &colors, &result);
 
         assert_eq!(result["winner"], "rcube");
         assert_eq!(result["found"], true);
