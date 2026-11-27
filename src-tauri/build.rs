@@ -302,6 +302,8 @@ fn build_gullicube() {
         // The Android NDK defaults C++ thread_local to emulated TLS. That keeps
         // alignas(64) out of PT_TLS, so force native ELF TLS for the marker above.
         command.arg("-fno-emulated-tls");
+        // Ensure 16 KB page alignment for Android 15+ Play Store compliance.
+        command.arg("-Wl,-z,max-page-size=16384");
     }
     let built = out_dir.join(exe_name);
     command.arg("-o").arg(&built);
@@ -398,6 +400,7 @@ fn main() {
     build_rcube();
     if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "android") {
         stage_android_cpp_runtime();
+        println!("cargo:rustc-link-arg=-Wl,-z,max-page-size=16384");
     }
     // The bundle resource directory must exist even when Gullicube cannot be built.
     let _ = std::fs::create_dir_all(BUNDLE_STAGE);
