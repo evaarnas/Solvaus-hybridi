@@ -1,6 +1,6 @@
 [package]
 name = "cube-solver"
-version = "0.2.23"
+version = "0.2.24"
 description = "Solvaus-hybridi — N×N cube solver studio"
 authors = ["Adam Nolle et al"]
 edition = "2021"
