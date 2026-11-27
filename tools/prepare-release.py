@@ -93,7 +93,7 @@ def release_is_current(version: str, version_code: int, tag: str, notes: Path) -
         workspace = tomllib.loads((ROOT / "Cargo.toml").read_text(encoding="utf-8"))
         desktop = tomllib.loads((ROOT / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8"))
         config = json.loads((ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
-        releases = ET.parse(ROOT / "packaging" / "flatpak" / "io.github.adamnolle.cubesolver.metainfo.xml").getroot().find("./releases")
+        releases = ET.parse(ROOT / "packaging" / "flatpak" / "com.gmail.solvaus.hybridi.metainfo.xml").getroot().find("./releases")
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         if workspace["workspace"]["package"]["version"] != version or desktop["package"]["version"] != version:
             return False
@@ -162,7 +162,7 @@ def main() -> None:
     config["bundle"]["android"]["versionCode"] = version_code
     config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8", newline="")
 
-    metainfo = ROOT / "packaging" / "flatpak" / "io.github.adamnolle.cubesolver.metainfo.xml"
+    metainfo = ROOT / "packaging" / "flatpak" / "com.gmail.solvaus.hybridi.metainfo.xml"
     replace_once(
         metainfo,
         r"^(\s*<releases>\s*)$",

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>io.github.adamnolle.cubesolver</id>
+  <id>com.gmail.solvaus.hybridi</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
   <name>Cube Solver</name>
@@ -10,7 +10,7 @@
     <p>Build random or custom scrambles from 2×2 up to 1001×1001, solve from the visible sticker state with the RCube and Gullicube native engines or the Rust reduction solvers, and watch the moves animate in 3D.</p>
     <p>Solutions are replayed through the cube model up to 21×21; larger native solves rely on the engine's solved-state result and are labelled as unverified.</p>
   </description>
-  <launchable type="desktop-id">io.github.adamnolle.cubesolver.desktop</launchable>
+  <launchable type="desktop-id">com.gmail.solvaus.hybridi.desktop</launchable>
   <url type="homepage">https://github.com/evaarnas/Solvaus-hybridi</url>
   <url type="bugtracker">https://github.com/evaarnas/Solvaus-hybridi/issues</url>
   <categories>

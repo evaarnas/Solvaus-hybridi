@@ -21,8 +21,8 @@ WASM_LICENSE = ROOT / "crates" / "cube_wasm" / "LICENSE"
 RCUBE_LICENSE = ROOT / "src-tauri" / "rcube" / "LICENSE"
 WASM_PACKAGE = ROOT / "web" / "pkg" / "package.json"
 TAURI_CONFIG = ROOT / "src-tauri" / "tauri.conf.json"
-FLATPAK_MANIFEST = ROOT / "packaging" / "flatpak" / "io.github.adamnolle.cubesolver.yml"
-FLATPAK_METAINFO = ROOT / "packaging" / "flatpak" / "io.github.adamnolle.cubesolver.metainfo.xml"
+FLATPAK_MANIFEST = ROOT / "packaging" / "flatpak" / "com.gmail.solvaus.hybridi.yml"
+FLATPAK_METAINFO = ROOT / "packaging" / "flatpak" / "com.gmail.solvaus.hybridi.metainfo.xml"
 
 
 class AuditParser(HTMLParser):
@@ -411,7 +411,7 @@ def main() -> int:
         require(not list(WASM_PACKAGE.parent.glob("LICENSE*")), "generated WASM package must not retain stale license files")
     flatpak_manifest = FLATPAK_MANIFEST.read_text(encoding="utf-8")
     flatpak_component = ET.parse(FLATPAK_METAINFO).getroot()
-    require(flatpak_component.findtext("id") == "io.github.adamnolle.cubesolver", "Flatpak app ID drifted")
+    require(flatpak_component.findtext("id") == "com.gmail.solvaus.hybridi", "Flatpak app ID drifted")
     require(flatpak_component.findtext("project_license") == "GPL-3.0-only", "Flatpak metadata must match the integrated RCube license")
     require("runtime-version: '50'" in flatpak_manifest, "Flatpak must use the supported GNOME 50 runtime")
     require("--share=network" not in flatpak_manifest and "filesystem=home" not in flatpak_manifest, "Flatpak permissions must stay local-only")

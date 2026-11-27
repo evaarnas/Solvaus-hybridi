@@ -71,7 +71,7 @@ jobs:
           tauri = tauri_config['version']
           desktop = re.search(r'^version\s*=\s*"([^"]+)"', (root / 'src-tauri/Cargo.toml').read_text(), re.M).group(1)
           workspace = re.search(r'^version\s*=\s*"([^"]+)"', (root / 'Cargo.toml').read_text().split('[workspace.package]', 1)[1], re.M).group(1)
-          metainfo_root = ET.parse(root / 'packaging/flatpak/io.github.adamnolle.cubesolver.metainfo.xml').getroot()
+          metainfo_root = ET.parse(root / 'packaging/flatpak/com.gmail.solvaus.hybridi.metainfo.xml').getroot()
           metainfo_release = metainfo_root.find('./releases/release')
           flatpak = metainfo_release.get('version') if metainfo_release is not None else None
           versions = {
@@ -255,7 +255,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP_ID=io.github.adamnolle.cubesolver
+          APP_ID=com.gmail.solvaus.hybridi
           FLATPAK_BRANCH=stable
           RUNTIME_VERSION=50
           PACK_DIR="$RUNNER_TEMP/flatpak-input"
@@ -282,8 +282,8 @@ jobs:
             exit 1
           fi
           cp "${debs[0]}" "$PACK_DIR/app.deb"
-          cp packaging/flatpak/io.github.adamnolle.cubesolver.yml "$PACK_DIR/"
-          cp packaging/flatpak/io.github.adamnolle.cubesolver.metainfo.xml "$PACK_DIR/"
+          cp packaging/flatpak/com.gmail.solvaus.hybridi.yml "$PACK_DIR/"
+          cp packaging/flatpak/com.gmail.solvaus.hybridi.metainfo.xml "$PACK_DIR/"
           appstreamcli validate --pedantic --explain "$PACK_DIR/$APP_ID.metainfo.xml"
           flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
           flatpak remote-info --user flathub "org.gnome.Platform//$RUNTIME_VERSION" >/dev/null
@@ -291,7 +291,7 @@ jobs:
             "org.gnome.Platform//$RUNTIME_VERSION" "org.gnome.Sdk//$RUNTIME_VERSION"
           flatpak-builder --user --arch=x86_64 --force-clean --disable-rofiles-fuse \
             --default-branch="$FLATPAK_BRANCH" --repo=flatpak-repo \
-            flatpak-build "$PACK_DIR/io.github.adamnolle.cubesolver.yml"
+            flatpak-build "$PACK_DIR/com.gmail.solvaus.hybridi.yml"
           desktop-file-validate "flatpak-build/files/share/applications/$APP_ID.desktop"
           appstreamcli validate --pedantic --explain "flatpak-build/files/share/metainfo/$APP_ID.metainfo.xml"
           machine="$(readelf -h flatpak-build/files/bin/cube-solver | awk -F: '/Machine:/{gsub(/^[ \t]+/,"",$2); print $2}')"
