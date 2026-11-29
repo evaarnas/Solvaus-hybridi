@@ -2609,7 +2609,6 @@ class Component extends DCLogic {
                    evo:'Evolves a population of move sequences — fittest survive, recombine, and mutate.' };
       ['det','beam','evo'].forEach(function(k){
         var el = self.root.querySelector('[data-lane="'+k+'"]'); if(!el) return;
-        el.setAttribute('title', DESC[k]);
         if (!el.querySelector('[data-lane-desc]') && el.firstElementChild){
           var d = document.createElement('div'); d.setAttribute('data-lane-desc','');
           d.style.cssText='font-size:10px;color:#B7B3AA;margin:-2px 0 7px;line-height:1.35;';
