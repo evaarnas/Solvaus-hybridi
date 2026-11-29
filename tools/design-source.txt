@@ -877,7 +877,8 @@ class Component extends DCLogic {
           verifiedLane.fill.style.width = '100%';
           verifiedLane.pct.textContent = '100%';
           verifiedLane.pct.style.color = '#1BA64B';
-          verifiedLane.stat.textContent = `${isTrustedResult(this) ? 'unverified' : 'verified'} · replay ${this.movesDone.toLocaleString()} / ${this.totalMoves.toLocaleString()}${this._replayElapsedLabel ? ' · elapsed ' + this._replayElapsedLabel : ''}`;
+          const verificationLabel = isTrustedResult(this) ? 'unverified' : 'verified';
+          verifiedLane.stat.textContent = `${verificationLabel} · replay ${this.movesDone.toLocaleString()} / ${this.totalMoves.toLocaleString()}${this._replayElapsedLabel ? ' · elapsed ' + this._replayElapsedLabel : ''}`;
           verifiedLane.star.style.display = 'inline';
         }
       }
@@ -1105,7 +1106,7 @@ class Component extends DCLogic {
       this.setSolvedPct(this.mode === 'texture' ? 0 : 0.04);
       this.ui.count.style.display = 'none';
     } else if (this.phase === 'solving') {
-      if (this._textureReplayMoves && this.lab && !this.lab.is_solved()) {
+      if (this._textureReplayMoves && this.lab && this.n <= 21 && !isTrustedResult(this) && !this.lab.is_solved()) {
         this.phase = 'idle'; this.busy = false;
         this.ui.status.textContent = 'Verified replay failed — cube state mismatch';
         this.ui.count.style.display = 'none';

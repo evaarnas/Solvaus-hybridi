@@ -6,7 +6,7 @@ use cube_core::{Axis, CubeSize, Move};
 use cube_wasm::NativeReductionControl;
 use std::ffi::{c_char, c_void, CStr};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tauri::{ipc::Channel, State};
 
@@ -960,6 +960,8 @@ async fn solve_stickers_stream(
     request_token: String,
     n: usize,
     colors: Vec<u8>,
+    solver: Option<String>,
+    gullicube_fast: Option<bool>,
 ) -> Result<tauri::ipc::Response, String> {
     if request_token.len() < 16 || request_token.len() > 128 {
         return Err("invalid solve request token".to_string());
@@ -970,14 +972,55 @@ async fn solve_stickers_stream(
     let control = cube_wasm::native_reduction_control(n);
     state.begin(request_token.clone(), control.clone())?;
     let worker_control = control.clone();
+    let solver = Solver::parse(solver.as_deref().unwrap_or("rcube"))?;
+    let run_gullicube_in_competition =
+        matches!(solver, Solver::Competition | Solver::CompetitionFastest);
+    let gullicube_fast = gullicube_fast.unwrap_or(false);
+    if run_gullicube_in_competition && !gullicube::is_available() {
+        return Err(gullicube::MISSING_MESSAGE.to_string());
+    }
     let join_result = tauri::async_runtime::spawn_blocking(move || {
         let started = Instant::now();
         let ready_sent = AtomicBool::new(false);
+        let ready_elapsed_ms = Mutex::new(None::<u128>);
+        let gullicube_control = worker_control.child();
+        let gullicube_progress_control = gullicube_control.clone();
+        let gullicube_thread_control = gullicube_control.clone();
+        let gullicube_colors = colors.clone();
+        let gullicube_percent = Arc::new(Mutex::new(0.0f64));
+        let gullicube_percent_thread = Arc::clone(&gullicube_percent);
+        let gullicube_progress_channel = on_progress.clone();
+        let gullicube_thread = if run_gullicube_in_competition {
+            Some(std::thread::spawn(move || {
+                let gullicube_progress_callback = move |percent: f64| {
+                    let percent = percent.clamp(0.0, 100.0);
+                    if let Ok(mut shared) = gullicube_percent_thread.lock() {
+                        *shared = percent;
+                    }
+                    let _ = gullicube_progress_channel.send(serde_json::json!({
+                        "percent": percent,
+                        "rcube": 0.0,
+                        "gullicube": percent
+                    }));
+                };
+                run_gullicube(
+                    n,
+                    &gullicube_colors,
+                    &gullicube_thread_control,
+                    Some(&gullicube_progress_callback),
+                    gullicube_fast,
+                )
+            }))
+        } else {
+            None
+        };
         let progress = move |percent: f64| {
             // Fast-center progress is scaled to 0–20%. The bridge reports 20%
             // at RCube's fast-center-ready sentinel, before deferred replay.
             if percent >= 20.0 {
-                ready_sent.store(true, Ordering::Relaxed);
+                if !ready_sent.swap(true, Ordering::Relaxed) {
+                    gullicube_progress_control.cancel();
+                }
             }
             // Repeat the ready flag on post-handoff updates. The frontend can
             // recover the handoff from any progress event if the first marker
@@ -985,9 +1028,38 @@ async fn solve_stickers_stream(
             let ready = ready_sent.load(Ordering::Relaxed);
             let display_percent = if ready { 100.0 } else { percent };
             let payload = if ready {
-                serde_json::json!({ "percent": display_percent, "ready": true })
+                let elapsed_ms = {
+                    let mut stored = ready_elapsed_ms
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner());
+                    *stored = Some((*stored).unwrap_or_else(|| started.elapsed().as_millis()));
+                    (*stored).unwrap_or_default()
+                };
+                let gullicube_percent = if run_gullicube_in_competition {
+                    gullicube_percent.lock().map(|value| *value).unwrap_or(0.0)
+                } else {
+                    0.0
+                };
+                let mut payload = serde_json::json!({
+                    "percent": display_percent,
+                    "rcube": 100.0,
+                    "gullicube": gullicube_percent,
+                    "ready": true
+                });
+                if run_gullicube_in_competition {
+                    payload["stopped"] = serde_json::json!({
+                        "id": "gullicube",
+                        "percent": gullicube_percent.round(),
+                        "elapsedMs": elapsed_ms
+                    });
+                }
+                payload
             } else {
-                serde_json::json!({ "percent": display_percent })
+                serde_json::json!({
+                    "percent": display_percent,
+                    "rcube": display_percent,
+                    "gullicube": 0.0
+                })
             };
             if let Err(error) = on_progress.send(payload) {
                 eprintln!("failed to send solve progress: {error}");
@@ -1001,6 +1073,12 @@ async fn solve_stickers_stream(
             Some(&progress),
             on_moves,
         )?;
+        if run_gullicube_in_competition {
+            gullicube_control.cancel();
+        }
+        if let Some(thread) = gullicube_thread {
+            let _ = thread.join();
+        }
         let elapsed_ms = started.elapsed().as_millis();
         done_channel
             .send(serde_json::json!({ "done": true, "moveCount": move_count, "elapsedMs": elapsed_ms }))
@@ -1069,6 +1147,23 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rcube_texture_fixture(n: usize) -> Vec<u8> {
+        let mut source = cube_wasm::CubeLab::new(n);
+        for (axis, start, dir) in [
+            (0, 0, 1),
+            (1, n / 2, -1),
+            (2, 0, 1),
+            (0, n / 2, -1),
+            (1, 0, 1),
+            (2, n / 2, -1),
+        ] {
+            for layer in start..start + n / 2 {
+                source.apply_design_move(axis, layer, dir);
+            }
+        }
+        source.face_colors(n)
+    }
 
     fn replay_json_solution(n: usize, colors: &[u8], result: &[u8]) -> serde_json::Value {
         assert_eq!(result[0], 0);
@@ -1180,22 +1275,9 @@ mod tests {
     #[test]
     fn rcube_texture_solution_replays_compact_move_list() {
         let n = TEXTURE_RENDER_THRESHOLD + 1;
-        let mut source = cube_wasm::CubeLab::new(n);
-        for (axis, start, dir) in [
-            (0, 0, 1),
-            (1, n / 2, -1),
-            (2, 0, 1),
-            (0, n / 2, -1),
-            (1, 0, 1),
-            (2, n / 2, -1),
-        ] {
-            for layer in start..start + n / 2 {
-                source.apply_design_move(axis, layer, dir);
-            }
-        }
-        let colors = source.face_colors(n);
+        let colors = rcube_texture_fixture(n);
         let control = cube_wasm::native_reduction_control(n);
-        let result = solve_with_rcube(n, &colors, &control, None).unwrap();
+        let result = solve_native(n, &colors, &control, Solver::Rcube, None, false).unwrap();
         assert_eq!(result[0], 1);
         let move_count = u32::from_le_bytes(result[1..5].try_into().unwrap());
         let packed_count = u32::from_le_bytes(result[5..9].try_into().unwrap()) as usize;
@@ -1222,6 +1304,32 @@ mod tests {
             }
         }
         assert!(replay.is_solved());
+    }
+
+    #[test]
+    fn rcube_fast_center_replay_honors_cancellation() {
+        let n = TEXTURE_RENDER_THRESHOLD + 1;
+        let colors = rcube_texture_fixture(n);
+        let control = cube_wasm::native_reduction_control(n);
+        let progress_control = control.clone();
+        let cancellation_observed = std::sync::Arc::new(AtomicBool::new(false));
+        let progress_observed = std::sync::Arc::clone(&cancellation_observed);
+        let progress = move |percent: f64| {
+            if (76.0..=80.0).contains(&percent) {
+                progress_observed.store(true, Ordering::Relaxed);
+                progress_control.cancel();
+            }
+        };
+
+        let run = run_rcube(n, &colors, &control, Some(&progress));
+        assert!(
+            cancellation_observed.load(Ordering::Relaxed),
+            "RCube never reported deferred center replay progress"
+        );
+        assert!(
+            matches!(&run.moves, Err(error) if error.contains("cancelled")),
+            "RCube did not stop after cancellation during deferred center replay"
+        );
     }
 
     #[test]

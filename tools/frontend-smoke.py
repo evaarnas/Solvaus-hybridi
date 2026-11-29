@@ -240,6 +240,36 @@ for(const [n,maxTextureSize,expectedDim] of [[48,4096,48],[512,4096,512],[1001,4
     subprocess.run([shutil.which("node") or "node", "-e", script], check=True)
 
 
+def check_compact_native_result_decode(module: str) -> None:
+    """Keep the compact result decoder's RCube trust marker winner-specific."""
+    match = re.search(
+        r"function decodeNativeSolveResult\(raw\)\{(?P<body>.*?)\n    \}\n    function currentSolver",
+        module,
+        re.DOTALL,
+    )
+    require(match is not None, "compact native result decoder missing")
+    script = "const decode=function(raw) {" + match.group("body") + """};
+const makeResult = winner => {
+  const metadata = new TextEncoder().encode(JSON.stringify({winner, elapsedMs: 42, lanes: []}));
+  const buffer = new ArrayBuffer(13 + metadata.length);
+  const bytes = new Uint8Array(buffer), view = new DataView(buffer);
+  bytes[0] = 1;
+  view.setUint32(1, 1, true);
+  view.setUint32(5, 1, true);
+  view.setUint32(9, (3 << 18) | (2 << 16), true);
+  bytes.set(metadata, 13);
+  return decode(buffer);
+};
+const rcube = makeResult('rcube');
+const gullicube = makeResult('gullicube');
+if (!rcube.solvedByRcube || rcube.winner !== 'rcube')
+  throw new Error('RCube compact result lost its trusted postprocessing marker');
+if (gullicube.solvedByRcube || gullicube.winner !== 'gullicube')
+  throw new Error('Gullicube compact result was incorrectly marked as an RCube result');
+"""
+    subprocess.run([shutil.which("node") or "node", "-e", script], check=True)
+
+
 def check_boot_recovery(module: str) -> None:
     """Execute pre-WASM state sync and no-WebGL/RAF recovery helpers."""
     sync_match = re.search(
@@ -483,7 +513,21 @@ def main() -> int:
         "self._textureReplayMoves = textureReplayMoves;",
         "self.texProg = 0;\n        self._textureDrawBucket = -1;",
         "this.lab.apply_design_move(move.axis, move.layer, direction);",
+        "var streamedSolver = selectedNativeSolver(self);",
+        "(streamedSolver === 'rcube' || streamedSolver === 'competition' || streamedSolver === 'competition_fastest')){",
+        "solver:streamedSolver, gullicubeFast:gullicubeFastMode(self)",
+        "streamedPick === 'competition' || streamedPick === 'competition_fastest'",
+        "if (streamedReady && laneKey === 'beam')",
+        "if (!self._stoppedLaneStates[stoppedLaneKey])",
+        "(pickedSolver === 'competition' || pickedSolver === 'competition_fastest')",
+        "var winner = (meta && meta.winner) || 'rcube';",
+        "solvedByRcube:winner==='rcube'",
+        "var compactTextureMoveList=!!(res&&res.compactMoves&&self.mode==='texture');",
+        "var compactNativeTextureResult=!!(res&&res.solvedByRcube&&res.compactMoves&&self.mode==='texture');",
+        "trusted:compactTextureMoveList",
+        "if(!compactNativeTextureResult&&!rebuildFromScrambleHistory(self)){",
         "'Replaying verified ' + (winnerIsGullicube ? 'Gullicube' : 'RCube') + ' solution'",
+        "this.n <= 21 && !isTrustedResult(this) && !this.lab.is_solved()",
         "Verified replay failed — cube state mismatch",
         "this.renderTextureFromLab();",
         "self.lab.reset();",
@@ -514,6 +558,7 @@ def main() -> int:
         require(marker in module, f"frontend contract marker missing: {marker}")
 
     require("Math.round(np.x / this.step)" not in module, "even-N cubies must never snap to the integer-origin lattice")
+    require("verificationPending" not in module, "large-cube replay must not become verification-pending")
     require("visualization-only" not in html.lower(), "visualization-only product mode must not return")
     require("Playing visual demo" not in html, "unsearched visual solve must not return")
     require("data-n=" not in html, "fixed cube-size preset buttons must stay removed")
@@ -522,6 +567,7 @@ def main() -> int:
     require("SOLVE_3X3_DEPTH = 200" in module, "3x3 scramble depth must support 200 turns")
     check_size_scaled_scramble_depth(module)
     check_texture_render_scaling(module)
+    check_compact_native_result_decode(module)
     check_lattice_rotation(module)
     check_cubie_layer_index(module)
     check_boot_recovery(module)

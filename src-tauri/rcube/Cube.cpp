@@ -38,6 +38,12 @@ void Cube::SetProgressObserver(CubeProgressObserver observer, void* context)
 	ReportSolveProgress();
 }
 
+void Cube::SetCancellationObserver(CubeCancellationCheck observer, void* context)
+{
+	cancellationCheck = observer;
+	cancellationContext = context;
+}
+
 void Cube::SetFastCenterReplay(bool enabled)
 {
 	fastCenterReplay = enabled;
@@ -97,6 +103,12 @@ void Cube::FlushDeferredCenterMoves()
 		const std::size_t progressInterval = std::max<std::size_t>(1, replayCount / 500);
 		for (std::size_t index = 0; index < replayCount; ++index)
 		{
+			if ((index & 0x3FFu) == 0 &&
+				cancellationCheck != nullptr &&
+				cancellationCheck(cancellationContext))
+			{
+				throw CubeSolveCancelled{};
+			}
 			const DeferredMove& move = deferredCenterMoves[index];
 			Move(move.face, move.depth, move.turns);
 			if (savedProgressObserver != nullptr &&
@@ -111,6 +123,10 @@ void Cube::FlushDeferredCenterMoves()
 				savedProgressObserver(savedProgressObserverContext, progress);
 			}
 		}
+		if (cancellationCheck != nullptr && cancellationCheck(cancellationContext))
+		{
+			throw CubeSolveCancelled{};
+		}
 		MoveCount = savedMoveCount;
 		moveObserver = savedMoveObserver;
 		moveObserverContext = savedMoveObserverContext;
@@ -121,9 +137,20 @@ void Cube::FlushDeferredCenterMoves()
 		Profile.deferredReplayNs += profileElapsedNs(replayStarted);
 		return;
 	}
-	for (const DeferredMove& move : deferredCenterMoves)
+	for (std::size_t index = 0; index < deferredCenterMoves.size(); ++index)
 	{
+		if ((index & 0x3FFu) == 0 &&
+			cancellationCheck != nullptr &&
+			cancellationCheck(cancellationContext))
+		{
+			throw CubeSolveCancelled{};
+		}
+		const DeferredMove& move = deferredCenterMoves[index];
 		MoveNonCenters(move.face, move.depth, move.turns);
+	}
+	if (cancellationCheck != nullptr && cancellationCheck(cancellationContext))
+	{
+		throw CubeSolveCancelled{};
 	}
 	Profile.deferredReplayNs += profileElapsedNs(replayStarted);
 

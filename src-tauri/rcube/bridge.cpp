@@ -197,6 +197,7 @@ extern "C" int rcube_solve(
 		SolveContext context{{}, isCancelled, cancellationContext, progressObserver, progressContext,
 			moveChunkObserver, moveChunkContext};
 		cube.SetMoveObserver(recordMove, &context);
+		cube.SetCancellationObserver(isCancelled, cancellationContext);
 		if (useFastCenterReplay)
 		{
 			context.progressScale = 0.2;

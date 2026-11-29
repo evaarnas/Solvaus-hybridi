@@ -14,6 +14,7 @@ typedef unsigned long long uint64;
 struct CubeSolveCancelled {};
 using CubeMoveObserver = void (*)(void*, byte, uint, int);
 using CubeProgressObserver = void (*)(void*, double);
+using CubeCancellationCheck = bool (*)(void*);
 
 struct CubeSolveProfile
 {
@@ -85,6 +86,8 @@ class Cube
 	void* moveObserverContext = nullptr;
 	CubeProgressObserver progressObserver = nullptr;
 	void* progressObserverContext = nullptr;
+	CubeCancellationCheck cancellationCheck = nullptr;
+	void* cancellationContext = nullptr;
 	bool centerOnlyTracking = false;
 	bool fastCenterReplay = false;
 	int centerReplayPass = 0;
@@ -153,6 +156,7 @@ public:
 
 	void SetMoveObserver(CubeMoveObserver observer, void* context);
 	void SetProgressObserver(CubeProgressObserver observer, void* context);
+	void SetCancellationObserver(CubeCancellationCheck observer, void* context);
 	void SetFastCenterReplay(bool enabled);
 
 	inline void ExportFrame();
