@@ -864,9 +864,8 @@ class Component extends DCLogic {
         this._textureLastDraw = performance.now();
         this._textureDrawCost = this._textureLastDraw - nowMs;
       }
-      // Streamed RCube is already marked as the winner. Keep the solve ring at
-      // 100%; streamed replay progress is shown by the received/replayed counts.
-      if (!stream) this.setSolvedPct(frac);
+      if (stream) this.setReplayPct(frac);
+      else this.setSolvedPct(frac);
       this.ui.count.textContent = `${this.movesDone.toLocaleString()} / ${this.totalMoves.toLocaleString()}`;
       this.ui.move.style.display = 'none';
       const winnerIsGullicube = this.realWinner === 'gullicube';
@@ -1133,6 +1132,14 @@ class Component extends DCLogic {
       this.ui.progress.style.width = pct + '%';
       this.ui.progress.setAttribute('aria-valuenow', String(pct));
     }
+  }
+
+  // Streamed solves mark the solver lane complete at handoff; keep the ring
+  // available for the user's separate replay-animation progress.
+  setReplayPct(f) {
+    f = Math.max(0, Math.min(1, f));
+    this.ui.ring.setAttribute('stroke-dashoffset', this.ringCirc * (1 - f));
+    this.ui.pct.textContent = Math.round(f * 100);
   }
 
   notation(m) {

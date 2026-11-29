@@ -64,6 +64,30 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       })[id] || 'Solver';
     }
     function isNativeWinner(w){ return w==='rcube'||w==='gullicube'; }
+    function ensureFastestLoserStatus(self, result, elapsedMs){
+      if (result.winner !== 'rcube' || selectedNativeSolver(self) !== 'competition_fastest') return;
+      var lanes = Array.isArray(result.lanes) ? result.lanes : [];
+      var gullicube = lanes.find(function(lane){ return lane.id === 'gullicube'; });
+      if (gullicube && gullicube.solved) return;
+      var stoppedState = self._stoppedLaneStates && self._stoppedLaneStates.beam;
+      var pct = stoppedState
+        ? stoppedState.percent
+        : gullicube && Number.isFinite(Number(gullicube.pct))
+        ? Math.max(0, Math.min(100, Math.round(Number(gullicube.pct))))
+        : (self._laneSolveProgress && Number.isFinite(self._laneSolveProgress.beam)
+          ? Math.max(0, Math.min(100, Math.round(self._laneSolveProgress.beam))) : 0);
+      var resultElapsed = Number(result.elapsedMs);
+      var stoppedMs = stoppedState
+        ? stoppedState.elapsedMs
+        : Number.isFinite(resultElapsed) && resultElapsed > 0 ? resultElapsed : elapsedMs;
+      var stoppedLane = gullicube || { id:'gullicube', solved:false };
+      stoppedLane.pct = pct;
+      stoppedLane.elapsedMs = stoppedMs;
+      stoppedLane.stopped = true;
+      stoppedLane.label = 'Gullicube stopped at ' + pct + '% · elapsed ' + elapsedLabel(stoppedMs);
+      if (!gullicube) lanes.push(stoppedLane);
+      result.lanes = lanes;
+    }
     function lanesUpdate(self, lanes, winnerKey, moves){
       ['det','beam','evo'].forEach(k=>{
         const el = self.root.querySelector('[data-lane="'+k+'"]'); if(!el) return;
@@ -77,12 +101,16 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         const isWin = (k===winnerKey);
         const p = isWin?100:Math.max(0,Math.min(100,(L.pct|0)));
         var laneLabel = L.label || 'solved';
+        if (L.stopped && Number.isFinite(Number(L.elapsedMs))){
+          laneLabel = engineName(L.id)+' stopped at '+p+'% · elapsed '+elapsedLabel(Number(L.elapsedMs));
+        }
         if (L.solved && Number.isFinite(Number(L.moveCount))){
           laneLabel = laneLabel.replace(String(L.moveCount)+' moves', Number(L.moveCount).toLocaleString()+' moves');
         }
         if(fill) fill.style.width = p+'%';
         if(pct){ pct.textContent = p+'%'; pct.style.color = (L.solved||isWin)?'#1BA64B':''; }
-        if (stat) stat.textContent = isWin ? (engineName(L.id)+' solved · '+Number(moves).toLocaleString()+' moves'+((lanes||[]).length>1&&L.label?' — '+laneLabel.replace(/^[^:]*: /,''):'')) : (L.solved?laneLabel:(L.label||'searching…'));
+        if (stat) stat.textContent = isWin ? (engineName(L.id)+' solved · '+Number(moves).toLocaleString()+' moves'+((lanes||[]).length>1&&L.label?' — '+laneLabel.replace(/^[^:]*: /,''):'')) : (L.stopped?laneLabel:(L.solved?laneLabel:(L.label||'searching…')));
+        if (L.stopped) el.setAttribute('aria-valuetext', laneLabel);
         if(star) star.style.display = isWin ? 'inline' : 'none';
       });
     }
@@ -502,11 +530,21 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       var lane = self.root.querySelector('[data-lane="'+laneKey+'"]');
       if (lane){
         var stat=lane.querySelector('[data-stat]'), fill=lane.querySelector('[data-fill]'), pct=lane.querySelector('[data-pct2]');
+        var stoppedState = self._stoppedLaneStates && self._stoppedLaneStates[laneKey];
         if (streamedReady && laneKey === 'det'){
           lane.setAttribute('aria-valuenow','100'); lane.setAttribute('aria-valuetext','RCube winner; exact replay in progress');
           if (stat) stat.textContent='RCube winner · replaying '+(self._textureMoveStream.count||0).toLocaleString()+' exact moves received';
           if (pct){ pct.textContent='100%'; pct.style.color='#1BA64B'; }
           if (fill){ fill.style.width='100%'; fill.style.opacity='1'; fill.style.transform='none'; fill.style.transition='none'; }
+          return;
+        }
+        if (stoppedState){
+          var stoppedLabel = laneName + ' stopped at ' + stoppedState.percent + '% · elapsed ' + elapsedLabel(stoppedState.elapsedMs);
+          lane.setAttribute('aria-valuenow', String(stoppedState.percent));
+          lane.setAttribute('aria-valuetext', stoppedLabel);
+          if (stat) stat.textContent = stoppedLabel;
+          if (pct){ pct.textContent = stoppedState.percent + '%'; pct.style.color = ''; }
+          if (fill){ fill.style.width = stoppedState.percent + '%'; fill.style.opacity='1'; fill.style.transform='none'; fill.style.transition='none'; }
           return;
         }
         if (estimatedProgress === null){
@@ -567,6 +605,22 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       }
       if (!self._laneSolveElapsedMs) self._laneSolveElapsedMs = {};
       var elapsed = performance.now() - (self._solveStartedAt || performance.now());
+      if (payload.stopped && typeof payload.stopped.id === 'string') {
+        var stoppedLaneKey = KEYS[payload.stopped.id];
+        var stoppedPercent = Number(payload.stopped.percent);
+        if (stoppedLaneKey && Number.isFinite(stoppedPercent)) {
+          var stoppedElapsed = Number(payload.stopped.elapsedMs);
+          if (!Number.isFinite(stoppedElapsed) || stoppedElapsed <= 0) stoppedElapsed = elapsed;
+          stoppedPercent = Math.max(0, Math.min(100, Math.round(stoppedPercent)));
+          if (!self._stoppedLaneStates) self._stoppedLaneStates = {};
+          self._stoppedLaneStates[stoppedLaneKey] = {
+            percent: stoppedPercent,
+            elapsedMs: stoppedElapsed
+          };
+          self._laneSolveProgress[stoppedLaneKey] = stoppedPercent;
+          self._laneSolveElapsedMs[stoppedLaneKey] = stoppedElapsed;
+        }
+      }
       ['det','beam'].forEach(function(key){
         if (self._laneSolveProgress[key] >= 100 && !Number.isFinite(self._laneSolveElapsedMs[key])){
           self._laneSolveElapsedMs[key] = elapsed;
@@ -584,6 +638,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       self._nativeSolveProgress = null;
       self._laneSolveProgress = null;
       self._laneSolveElapsedMs = {};
+      self._stoppedLaneStates = {};
       clearInterval(self._solveHeartbeat);
       refreshSolveActivity(self);
       self._solveHeartbeat = setInterval(function(){ refreshSolveActivity(self); }, 500);
@@ -701,7 +756,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       self.phase = 'solving';
       self.busy = true;
       self.scrambled = true;
-      if (self.setSolvedPct) self.setSolvedPct(1);
+      if (self.setReplayPct) self.setReplayPct(0);
       markStreamedRcubeWinner(self, stream, false);
       if (self.ui && self.ui.status) self.ui.status.textContent = 'RCube is the winner — replaying while exact moves are reconstructed';
       if (self.ui && self.ui.count) self.ui.count.style.display = 'inline-block';
@@ -1030,8 +1085,10 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
           return;
         }
       }
+      ensureFastestLoserStatus(self, res, elapsedMs);
       self._lastSolveTelemetry = { n:self.n, elapsedMs:elapsedMs, verified:!compactNativeTextureResult, trusted:compactNativeTextureResult, moveCount:res.moveCount, winner:res.winner };
-      if (isNativeWinner(res.winner) && res.lanes && res.lanes.length > 1){
+      if (isNativeWinner(res.winner) && res.lanes &&
+          (res.lanes.length > 1 || res.lanes.some(function(lane){ return lane.stopped; }))){
         lanesUpdate(self, res.lanes, KEYS[res.winner] || 'det', res.moveCount);
       }
       self.realWinner = res.winner; self.realLanes = res.lanes || [];

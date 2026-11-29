@@ -165,10 +165,18 @@ impl Solver {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct StoppedSolverProgress {
+    pub id: &'static str,
+    pub percent: f64,
+    pub elapsed_ms: u128,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct SolveProgress {
     pub percent: f64,
     pub rcube: Option<f64>,
     pub gullicube: Option<f64>,
+    pub stopped: Option<StoppedSolverProgress>,
 }
 
 type ProgressFn = dyn Fn(f64) + Send + Sync;
@@ -245,6 +253,7 @@ fn solve_native(
                         percent,
                         rcube: Some(percent),
                         gullicube: None,
+                        stopped: None,
                     });
                 }
             };
@@ -258,6 +267,7 @@ fn solve_native(
                         percent,
                         rcube: None,
                         gullicube: Some(percent),
+                        stopped: None,
                     });
                 }
             };
@@ -287,6 +297,7 @@ fn solve_native(
                             percent: overall,
                             rcube: Some(rcube),
                             gullicube: Some(gullicube),
+                            stopped: None,
                         });
                     }
                 }
@@ -331,20 +342,33 @@ fn solve_native(
                         let first_succeeded = first.1.moves.is_ok();
                         let first_index = first.0;
                         if first_succeeded {
-                            let pct = {
-                                let values = lanes.lock().unwrap_or_else(|e| e.into_inner());
-                                values[1 - first_index]
-                            };
+                            let values = *lanes.lock().unwrap_or_else(|e| e.into_inner());
+                            let loser_index = 1 - first_index;
+                            let pct = values[loser_index];
                             frozen_state = Some((first_index, pct, first.1.elapsed_ms));
-                        }
-                        completed.push(first);
-                        if first_succeeded {
                             if first_index == 0 {
                                 gullicube_control.cancel();
                             } else {
                                 rcube_control.cancel();
                             }
+                            if let Some(progress) = &progress {
+                                progress(SolveProgress {
+                                    percent: (values[0] + values[1]) / 2.0,
+                                    rcube: Some(values[0]),
+                                    gullicube: Some(values[1]),
+                                    stopped: Some(StoppedSolverProgress {
+                                        id: if loser_index == 0 {
+                                            "rcube"
+                                        } else {
+                                            "gullicube"
+                                        },
+                                        percent: pct,
+                                        elapsed_ms: first.1.elapsed_ms,
+                                    }),
+                                });
+                            }
                         }
+                        completed.push(first);
                     }
                     if let Ok(second) = rx.recv() {
                         completed.push(second);
@@ -598,18 +622,43 @@ fn encode_runs(n: usize, runs: Vec<EngineRun>) -> Result<Vec<u8>, String> {
                 "id": run.id, "pct": 100, "moveCount": moves.len(),
                 "label": run.label, "solved": true
             }),
-            Err(error) => serde_json::json!({
-                "id": run.id,
-                "pct": error.strip_prefix("fastest_cancelled:").and_then(|rest| rest.split(':').next()).and_then(|value| value.parse::<u32>().ok()).unwrap_or(0),
-                "moveCount": 0,
-                "label": if let Some(rest) = error.strip_prefix("fastest_cancelled:") {
+            Err(error) => {
+                let cancellation = error.strip_prefix("fastest_cancelled:").map(|rest| {
                     let mut parts = rest.split(':');
-                    let pct = parts.next().unwrap_or("0");
-                    let elapsed_ms = parts.next().and_then(|value| value.parse::<u128>().ok()).unwrap_or(run.elapsed_ms);
-                    format!("{}: stopped at {}% · elapsed {:.1}s", run.name, pct, elapsed_ms as f64 / 1000.0)
-                } else { format!("{}: {error}", run.name) },
-                "solved": false
-            }),
+                    let percent = parts
+                        .next()
+                        .and_then(|value| value.parse::<u32>().ok())
+                        .unwrap_or(0);
+                    let elapsed_ms = parts
+                        .next()
+                        .and_then(|value| value.parse::<u128>().ok())
+                        .unwrap_or(run.elapsed_ms);
+                    (percent, elapsed_ms)
+                });
+                let percent = cancellation.map(|(percent, _)| percent).unwrap_or(0);
+                let elapsed_ms = cancellation
+                    .map(|(_, elapsed_ms)| elapsed_ms)
+                    .unwrap_or(run.elapsed_ms);
+                let label = if cancellation.is_some() {
+                    format!(
+                        "{}: stopped at {}% · elapsed {:.1}s",
+                        run.name,
+                        percent,
+                        elapsed_ms as f64 / 1000.0
+                    )
+                } else {
+                    format!("{}: {error}", run.name)
+                };
+                serde_json::json!({
+                    "id": run.id,
+                    "pct": percent,
+                    "moveCount": 0,
+                    "label": label,
+                    "solved": false,
+                    "stopped": cancellation.is_some(),
+                    "elapsedMs": elapsed_ms
+                })
+            }
         })
         .collect();
     let run = &runs[winner];
@@ -879,6 +928,13 @@ async fn solve_stickers(
                 }
                 if let Some(g) = progress_info.gullicube {
                     payload["gullicube"] = serde_json::json!(g);
+                }
+                if let Some(stopped) = progress_info.stopped {
+                    payload["stopped"] = serde_json::json!({
+                        "id": stopped.id,
+                        "percent": stopped.percent,
+                        "elapsedMs": stopped.elapsed_ms
+                    });
                 }
                 if let Err(error) = on_progress.send(payload) {
                     eprintln!("failed to send solve progress: {error}");
