@@ -468,12 +468,15 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       if (!self._solvePending) return;
       var elapsed = performance.now() - (self._solveStartedAt || performance.now());
       self._solveElapsedMs = elapsed;
-      var pickedSolver = self._solveDispatch === 'native' ? currentSolver(self) : '';
+      var pickedSolver = self._streamTextureSolve ? 'rcube' : self._solveDispatch === 'native' ? currentSolver(self) : '';
       var engine = self._solveDispatch === 'native' ?
                      (pickedSolver === 'gullicube' ? 'Gullicube' : pickedSolver === 'competition' ? 'RCube + Gullicube' : 'RCube') :
                    self._solveDispatch === 'worker' ? 'WASM solver' : 'Solver';
-      var estimatedProgress = (self._solveDispatch === 'native' || self._solveDispatch === 'worker') &&
+      var streamedReady = !!(self._streamTextureSolve && self._textureMoveStream && self._textureMoveStream.ready);
+      var estimatedProgress = !streamedReady && (self._solveDispatch === 'native' || self._solveDispatch === 'worker') &&
         Number.isFinite(self._nativeSolveProgress) ? self._nativeSolveProgress : null;
+      var progressLabel = self.root.querySelector('[data-native-solve-progress]');
+      if (streamedReady && progressLabel) progressLabel.textContent = 'Winner';
       var estimateName = self._solveDispatch === 'native' ? (pickedSolver === 'gullicube' ? 'Gullicube' : pickedSolver === 'competition' ? 'RCube + Gullicube' : 'RCube') : 'WASM reduction';
       var statusKey = engine+':'+self.n+':'+(estimatedProgress === null ? 'active' : estimatedProgress);
       if (self.ui && self.ui.status && self._solveStatusKey !== statusKey){
@@ -499,6 +502,13 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       var lane = self.root.querySelector('[data-lane="'+laneKey+'"]');
       if (lane){
         var stat=lane.querySelector('[data-stat]'), fill=lane.querySelector('[data-fill]'), pct=lane.querySelector('[data-pct2]');
+        if (streamedReady && laneKey === 'det'){
+          lane.setAttribute('aria-valuenow','100'); lane.setAttribute('aria-valuetext','RCube winner; exact replay in progress');
+          if (stat) stat.textContent='RCube winner · replaying '+(self._textureMoveStream.count||0).toLocaleString()+' exact moves received';
+          if (pct){ pct.textContent='100%'; pct.style.color='#1BA64B'; }
+          if (fill){ fill.style.width='100%'; fill.style.opacity='1'; fill.style.transform='none'; fill.style.transition='none'; }
+          return;
+        }
         if (estimatedProgress === null){
           lane.removeAttribute('aria-valuenow'); lane.setAttribute('aria-valuetext','Solver active');
           if (stat) stat.textContent = 'working from sticker state · ' + elapsedLabel(laneElapsed);
@@ -515,7 +525,10 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       });
       var progress=self.root.querySelector('[data-progress]');
       if (progress){
-        if (estimatedProgress === null){
+        if (streamedReady){
+          progress.setAttribute('aria-valuenow','100'); progress.setAttribute('aria-valuetext','RCube winner; exact replay in progress');
+          progress.style.width='100%'; progress.style.transform='none'; progress.style.transition='width .12s linear';
+        } else if (estimatedProgress === null){
           if (progress.parentElement) progress.parentElement.style.overflow='hidden';
           progress.removeAttribute('aria-valuenow'); progress.setAttribute('aria-valuetext','Solver active');
           progress.style.width='28%'; progress.style.transform='translateX('+travel+'%)'; progress.style.transition='transform .5s linear';
@@ -525,9 +538,14 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
           progress.style.width=estimatedProgress+'%'; progress.style.transform='none'; progress.style.transition='width .25s linear';
         }
       }
+      if (self._textureMoveStream && self._textureMoveStream.ready &&
+          self.ui && self.ui.status){
+        self.ui.status.textContent = 'RCube is the winner — exact replay moves are being reconstructed';
+      }
     }
     // Lanes that show live progress: the selected native engine(s) only.
     function solveLaneKeys(self){
+      if (self._streamTextureSolve) return ['det'];
       var pick = self._solveDispatch === 'native' ? currentSolver(self) : 'rcube';
       return pick === 'gullicube' ? ['beam'] : pick === 'competition' ? ['det','beam'] : ['det'];
     }
@@ -535,15 +553,15 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       if (!self._solvePending || (self._solveDispatch !== 'native' && self._solveDispatch !== 'worker') ||
           self._solveRequestToken !== requestToken || !payload ||
           !Number.isFinite(payload.percent)) return;
-      self._nativeSolveProgress = Math.max(0, Math.min(100, Math.round(payload.percent)));
+      self._nativeSolveProgress = Math.max(0, Math.min(100, Math.round(payload.percent * 10) / 10));
       if (!self._laneSolveProgress) self._laneSolveProgress = {};
       if (Number.isFinite(payload.rcube)) {
-        self._laneSolveProgress.det = Math.max(0, Math.min(100, Math.round(payload.rcube)));
+        self._laneSolveProgress.det = Math.max(0, Math.min(100, Math.round(payload.rcube * 10) / 10));
       } else {
         self._laneSolveProgress.det = self._nativeSolveProgress;
       }
       if (Number.isFinite(payload.gullicube)) {
-        self._laneSolveProgress.beam = Math.max(0, Math.min(100, Math.round(payload.gullicube)));
+        self._laneSolveProgress.beam = Math.max(0, Math.min(100, Math.round(payload.gullicube * 10) / 10));
       } else {
         self._laneSolveProgress.beam = self._nativeSolveProgress;
       }
@@ -555,8 +573,10 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         }
       });
       var progressLabel = self.root.querySelector('[data-native-solve-progress]');
-      if (progressLabel) progressLabel.textContent = self._nativeSolveProgress + '%';
-      if (self.setSolvedPct) self.setSolvedPct(self._nativeSolveProgress / 100);
+      if (progressLabel) progressLabel.textContent = self._textureMoveStream && self._textureMoveStream.ready
+        ? 'Winner' : self._nativeSolveProgress + '%';
+      if (self.setSolvedPct && !(self._textureMoveStream && self._textureMoveStream.ready))
+        self.setSolvedPct(self._nativeSolveProgress / 100);
       refreshSolveActivity(self);
     }
     function startSolveActivity(self){
@@ -570,7 +590,8 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
     }
     function refreshReplayActivity(self){
       if (self._replayStartedAt == null) return;
-      if (!self.busy || self.phase !== 'solving' || self._solvePending){
+      if (!self.busy || self.phase !== 'solving' ||
+          (self._solvePending && !(self._streamTextureSolve && self._textureMoveStream && self._textureMoveStream.started))){
         updateReplayActivity(self);
         return;
       }
@@ -578,11 +599,14 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       self._replayElapsedLabel = elapsedLabel(elapsed);
       if (self.mode === 'texture'){
         var stat = self.root.querySelector('[data-lane="' + (self.realWinner === 'gullicube' ? 'beam' : 'det') + '"] [data-stat]');
-        if (stat) stat.textContent=(isTrustedResult(self)?'unverified':'verified')+' · replay '+(self.movesDone||0).toLocaleString()+' / '+(self.totalMoves||0).toLocaleString()+' · elapsed '+self._replayElapsedLabel;
+        if (stat) stat.textContent = self._streamTextureSolve && self._textureMoveStream && !self._textureMoveStream.complete
+          ? 'postprocessing · replay ' + (self.movesDone||0).toLocaleString() + ' / ' + (self.totalMoves||0).toLocaleString()
+          : (isTrustedResult(self)?'unverified':'verified')+' · replay '+(self.movesDone||0).toLocaleString()+' / '+(self.totalMoves||0).toLocaleString()+' · elapsed '+self._replayElapsedLabel;
       }
     }
     function updateReplayActivity(self){
-      var replaying = self.busy && self.phase === 'solving' && !self._solvePending;
+      var streamingReplay = self._streamTextureSolve && self._textureMoveStream && self._textureMoveStream.started;
+      var replaying = self.busy && self.phase === 'solving' && (!self._solvePending || streamingReplay);
       if (replaying){
         if (self._replayStartedAt == null){
           self._replayStartedAt = performance.now();
@@ -647,6 +671,95 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       var selected=self.root.querySelector('[data-gullicube-fast]');
       return !!(selected && selected.checked);
     }
+    function markStreamedRcubeWinner(self, stream, complete){
+      self.realWinner = 'rcube';
+      self.realMoveCount = stream.count;
+      self.realLanes = [{id:'rcube',pct:100,moveCount:stream.count,
+        label:complete?'RCube center and edge reduction':'exact replay in progress',solved:true}];
+      var lane=self.root.querySelector('[data-lane="det"]');
+      if (lane){
+        var fill=lane.querySelector('[data-fill]'), pct=lane.querySelector('[data-pct2]'),
+            stat=lane.querySelector('[data-stat]'), star=lane.querySelector('[data-star]');
+        if(fill) fill.style.width='100%';
+        if(pct){ pct.textContent='100%'; pct.style.color='#1BA64B'; }
+        if(stat) stat.textContent=complete
+          ? 'RCube solved · '+stream.count.toLocaleString()+' replay moves'
+          : 'RCube winner · replaying '+stream.count.toLocaleString()+' exact moves received';
+        if(star) star.style.display='inline';
+      }
+    }
+    function startStreamedTextureReplay(self, stream){
+      if (stream.started || !stream.ready) return;
+      stream.started = true;
+      self._textureReplayMoves = stream;
+      self._textureReplayIndex = 0;
+      self._textureReplayTurnsLeft = 0;
+      self.movesDone = 0;
+      self.totalMoves = stream.count;
+      self.texProg = 0;
+      self._textureDrawBucket = -1;
+      self.phase = 'solving';
+      self.busy = true;
+      self.scrambled = true;
+      if (self.setSolvedPct) self.setSolvedPct(1);
+      markStreamedRcubeWinner(self, stream, false);
+      if (self.ui && self.ui.status) self.ui.status.textContent = 'RCube is the winner — replaying while exact moves are reconstructed';
+      if (self.ui && self.ui.count) self.ui.count.style.display = 'inline-block';
+      if (self.syncControls) self.syncControls();
+    }
+    function failStreamedTextureSolve(self, requestToken, error){
+      if (self._solveRequestToken !== requestToken) return;
+      stopSolveActivity(self);
+      self._solvePending = false;
+      self._solveRequestToken = null;
+      self._solveDispatch = null;
+      self._streamTextureSolve = null;
+      self._textureMoveStream = null;
+      self._textureReplayMoves = null;
+      self.movesDone = 0;
+      self.totalMoves = 0;
+      self.busy = false;
+      self.phase = 'idle';
+      try { rebuildFromScrambleHistory(self); } catch(e){}
+      self._lastSolveTelemetry = { n:self.n, elapsedMs:self._solveElapsedMs||0, verified:false, error:error };
+      showCancel(self, false);
+      if (self.ui && self.ui.count) self.ui.count.style.display = 'none';
+      if (self.ui && self.ui.status) self.ui.status.textContent = 'RCube streamed solve failed — ' + error;
+      if (self.syncControls) self.syncControls();
+    }
+    function finishStreamedTextureSolve(self, requestToken, payload){
+      if (self._solveRequestToken !== requestToken || !self._textureMoveStream) return;
+      var stream = self._textureMoveStream;
+      if (Number(payload.moveCount) !== stream.count){
+        failStreamedTextureSolve(self, requestToken, 'move stream was incomplete');
+        return;
+      }
+      stream.length = stream.count;
+      stream.ready = true;
+      stream.complete = true;
+      if (!stream.count){
+        failStreamedTextureSolve(self, requestToken, 'RCube returned no moves');
+        return;
+      }
+      startStreamedTextureReplay(self, stream);
+      self.totalMoves = stream.count;
+      self.realMoveCount = Number(payload.moveCount);
+      self.realNotation = null;
+      markStreamedRcubeWinner(self, stream, true);
+      self.lastSolution = stream;
+      self._lastSolveTelemetry = { n:self.n, elapsedMs:Number(payload.elapsedMs)||0, verified:false, trusted:true,
+        moveCount:self.realMoveCount, winner:'rcube' };
+      updateProof(self, self.scrambleMoveCount || (self.lastScramble||[]).length, self.realMoveCount);
+      if (self.showSolution) self.showSolution();
+      self._solvePending = false;
+      self._solveRequestToken = null;
+      self._solveDispatch = null;
+      self._streamTextureSolve = null;
+      stopSolveActivity(self);
+      showCancel(self, false);
+      if (self.ui && self.ui.status) self.ui.status.textContent = 'RCube solved — replaying streamed solution';
+      if (self.syncControls) self.syncControls();
+    }
     function postNativeSolve(self){
       var core = nativeCore();
       if (!core || !self._solvePending || self._solveDispatch) return false;
@@ -665,8 +778,38 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       }
       var progressChannel = new coreApi.Channel();
       progressChannel.onmessage = function(payload){
+        if (payload && payload.ready && self._textureMoveStream){
+          self._textureMoveStream.ready = true;
+          startStreamedTextureReplay(self, self._textureMoveStream);
+        }
         updateNativeSolveProgress(self, requestToken, payload);
       };
+      if (self.mode === 'texture' && self.n > 21 && selectedNativeSolver(self) !== 'gullicube'){
+        var stream = { streamed:true, chunks:[], count:0, length:0, ready:false, complete:false, started:false };
+        self._textureMoveStream = stream;
+        self._streamTextureSolve = true;
+        var movesChannel = new coreApi.Channel();
+        movesChannel.onmessage = function(payload){
+          if (!self._solvePending || self._solveRequestToken !== requestToken || !payload) return;
+          if (payload.moves){
+            var chunk = new Uint32Array(payload.moves);
+            stream.chunks.push(chunk);
+            stream.count += chunk.length;
+            stream.length = stream.count;
+            if (stream.started) markStreamedRcubeWinner(self, stream, false);
+          }
+          if (payload.ready) stream.ready = true;
+          startStreamedTextureReplay(self, stream);
+          if (payload.done) finishStreamedTextureSolve(self, requestToken, payload);
+        };
+        core.invoke('solve_stickers_stream', {
+          requestToken:requestToken, n:self.n, colors:colors,
+          onProgress:progressChannel, onMoves:movesChannel
+        }).catch(function(error){
+          failStreamedTextureSolve(self, requestToken, String(error));
+        });
+        return true;
+      }
       core.invoke('solve_stickers', {
         requestToken:requestToken, n:self.n, colors:colors, solver:selectedNativeSolver(self),
         gullicubeFast:gullicubeFastMode(self), onProgress:progressChannel
@@ -794,6 +937,8 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       self._solvePending = false;
       self._solveRequestToken = null;
       self._solveDispatch = null;
+      self._textureMoveStream = null;
+      self._streamTextureSolve = null;
       self._solveJobId = (self._solveJobId || 0) + 1;
       var terminatedWorker = false;
       if (dispatch !== 'native' && self._worker){
@@ -942,6 +1087,8 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       self.queue = []; self.movesDone = 0; self.totalMoves = 0;
       self.phase = 'idle'; self.busy = false;
       self._textureReplayMoves = null;
+      self._textureMoveStream = null;
+      self._streamTextureSolve = null;
       self._textureReplayIndex = 0;
       self._textureReplayTurnsLeft = 0;
       // Rebuild both representations from the same history; a half-played
@@ -1400,6 +1547,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
   }
 
   function markLive(){}
+
 
 '''
 

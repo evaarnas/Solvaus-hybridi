@@ -1,10 +1,13 @@
 #pragma once
 
 #include <chrono>
+#include <array>
 #include "Face.h"
 #include "CubeViewer.h"
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 typedef unsigned long long uint64;
 
@@ -12,8 +15,57 @@ struct CubeSolveCancelled {};
 using CubeMoveObserver = void (*)(void*, byte, uint, int);
 using CubeProgressObserver = void (*)(void*, double);
 
+struct CubeSolveProfile
+{
+	uint64_t alignNs = 0;
+	uint64_t centerNs = 0;
+	uint64_t centerScanNs = 0;
+	uint64_t centerSparseNs = 0;
+	uint64_t centerSupportNs = 0;
+	uint64_t centerCandidateNs = 0;
+	uint64_t centerDestinationNs = 0;
+	uint64_t centerValidationNs = 0;
+	uint64_t centerDataNs = 0;
+	uint64_t centerRecordNs = 0;
+	uint64_t deferredReplayNs = 0;
+	uint64_t cornerNs = 0;
+	uint64_t edgeNs = 0;
+	uint64_t sparseCalls = 0;
+	uint64_t supportCacheMisses = 0;
+	uint64_t deferredMoveCount = 0;
+};
+
 class Cube
 {
+	struct SparseSlotScratch
+	{
+		struct SupportCacheEntry
+		{
+			uint row = 0;
+			uint32_t orientationCode = 0;
+			bool valid = false;
+			std::vector<uint64_t> middle;
+			std::vector<uint64_t> trailing;
+		};
+		std::array<SupportCacheEntry, 4> supportCache;
+		std::vector<uint32_t> keys;
+		std::vector<uint32_t> generations;
+		std::vector<uint8_t> selectedLayers;
+		std::vector<uint64_t> middleSupport;
+		std::vector<uint64_t> trailingSupport;
+		std::vector<uint64_t> trailingPreimage;
+		std::vector<uint64_t> candidates;
+		std::vector<uint64_t> destinations;
+		std::vector<byte> values;
+		uint32_t generation = 0;
+	};
+	struct DeferredMove
+	{
+		uint16_t depth;
+		int8_t turns;
+		byte face;
+	};
+
 	const byte F = 0x00;	//Front
 	const byte R = 0x01;	//Right
 	const byte B = 0x02;	//Back
@@ -33,7 +85,14 @@ class Cube
 	void* moveObserverContext = nullptr;
 	CubeProgressObserver progressObserver = nullptr;
 	void* progressObserverContext = nullptr;
-	int lastReportedProgress = -1;
+	bool centerOnlyTracking = false;
+	bool fastCenterReplay = false;
+	int centerReplayPass = 0;
+	std::array<int, 6> centerTrackingInitialOrientations{};
+	std::array<std::vector<byte>, 6> centerTrackingInitialFaceData;
+	std::vector<DeferredMove> deferredCenterMoves;
+	int lastReportedProgressTenths = -1;
+	static constexpr uint64 ProgressReportMoveInterval = 64;
 
 	inline void RotateX(uint c, int step);
 	inline void RotateY(uint c, int step);
@@ -41,7 +100,21 @@ class Cube
 	void PrintMoveProgress(double estimatedProgress);
 	double EstimatedSolveProgress();
 	void ReportSolveProgress();
+	void StartCenterOnlyTracking();
+	void FlushDeferredCenterMoves();
+	bool CentersSolved() const;
+	uint64 CenterMismatchCount() const;
+	void MoveNonCenters(byte face, uint depth, int turns);
 	inline void CountMoves(uint64 moves);
+	void MoveCenterSlices(byte face, const uint* depths, uint count, int turns, int* positionScratch);
+	bool MoveCenterCommutatorSparse(
+		byte sideFace,
+		const uint* depths,
+		uint count,
+		int turns,
+		byte destinationFace,
+		uint row,
+		SparseSlotScratch& scratch);
 	
 	const static byte cmap[30][6];		//Parameters for center commutators 
 	const static byte EdgeColorMap[24];	//Pairs of edge colors
@@ -63,6 +136,7 @@ public:
 	int FrameNumber;	//Number to use when exporting a frame
 	uint64 MoveCounter;	//Last reported move interval
 	int MovesPerFrame;	//Number of moves per exported frame
+	CubeSolveProfile Profile;
 
 
 #pragma endregion
@@ -79,6 +153,7 @@ public:
 
 	void SetMoveObserver(CubeMoveObserver observer, void* context);
 	void SetProgressObserver(CubeProgressObserver observer, void* context);
+	void SetFastCenterReplay(bool enabled);
 
 	inline void ExportFrame();
 
@@ -99,6 +174,7 @@ public:
 	bool IsOpposite(byte src, byte dst);
 
 	void PushCenterPieces(byte src, byte dst, byte color);
+	void RecordCenterCommutator(byte sideFace, const uint* depths, uint count, int turns, byte destinationFace, uint row);
 
 	void OptomizedMovement(uint* mstack, int stkptr, uint r, byte src, byte dst, int sq, int dq);
 
@@ -179,7 +255,11 @@ inline void Cube::CountMoves(const uint64 moves)
 {
 	const uint64 previousMoveCount = MoveCount;
 	MoveCount += moves;
-	ReportSolveProgress();
+	if (progressObserver != nullptr &&
+		MoveCount / ProgressReportMoveInterval != previousMoveCount / ProgressReportMoveInterval)
+	{
+		ReportSolveProgress();
+	}
 
 	if (MovesPerFrame <= 0)
 	{
@@ -201,6 +281,55 @@ inline void Cube::CountMoves(const uint64 moves)
 //Rotates a Face at Depth d by q steps
 inline void Cube::Move(const byte face, const  int depth, const int q)
 {
+	if (centerOnlyTracking)
+	{
+		if (depth != 0 && depth != static_cast<int>(R1))
+		{
+			FlushDeferredCenterMoves();
+		}
+		else
+		{
+			CountMoves(1);
+			if (moveObserver != nullptr)
+			{
+				moveObserver(moveObserverContext, face, static_cast<uint>(depth), q);
+			}
+			deferredCenterMoves.push_back({
+				static_cast<uint16_t>(depth),
+				static_cast<int8_t>(q),
+				face
+			});
+			switch (face)
+			{
+			case 0:
+				if (depth == 0) faces[0].RotatefaceCW(q);
+				if (depth == static_cast<int>(R1)) faces[2].RotatefaceCW(-q);
+				return;
+			case 1:
+				if (depth == 0) faces[1].RotatefaceCW(q);
+				if (depth == static_cast<int>(R1)) faces[3].RotatefaceCW(-q);
+				return;
+			case 2:
+				if (depth == 0) faces[2].RotatefaceCW(q);
+				if (depth == static_cast<int>(R1)) faces[0].RotatefaceCW(-q);
+				return;
+			case 3:
+				if (depth == 0) faces[3].RotatefaceCW(q);
+				if (depth == static_cast<int>(R1)) faces[1].RotatefaceCW(-q);
+				return;
+			case 4:
+				if (depth == 0) faces[4].RotatefaceCW(q);
+				if (depth == static_cast<int>(R1)) faces[5].RotatefaceCW(-q);
+				return;
+			case 5:
+				if (depth == 0) faces[5].RotatefaceCW(q);
+				if (depth == static_cast<int>(R1)) faces[4].RotatefaceCW(-q);
+				return;
+			}
+			return;
+		}
+	}
+
 	//Keep track of move counts
 	CountMoves(1);
 	if (moveObserver != nullptr)

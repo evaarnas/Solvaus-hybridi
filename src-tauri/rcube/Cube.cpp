@@ -8,6 +8,21 @@
 #include <math.h>
 #include <cstring>
 #include <memory>
+#include <array>
+#include <cstdint>
+#include <vector>
+#include <stdexcept>
+
+namespace
+{
+using ProfileClock = std::chrono::steady_clock;
+
+uint64_t profileElapsedNs(ProfileClock::time_point start)
+{
+	return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+		ProfileClock::now() - start).count());
+}
+}
 
 void Cube::SetMoveObserver(CubeMoveObserver observer, void* context)
 {
@@ -19,8 +34,256 @@ void Cube::SetProgressObserver(CubeProgressObserver observer, void* context)
 {
 	progressObserver = observer;
 	progressObserverContext = context;
-	lastReportedProgress = -1;
+	lastReportedProgressTenths = -1;
 	ReportSolveProgress();
+}
+
+void Cube::SetFastCenterReplay(bool enabled)
+{
+	fastCenterReplay = enabled;
+}
+
+void Cube::StartCenterOnlyTracking()
+{
+	for (byte face = 0; face < 6; ++face)
+	{
+		centerTrackingInitialOrientations[face] = faces[face].orientation;
+		centerTrackingInitialFaceData[face].assign(
+			faces[face].data,
+			faces[face].data + faces[face].DataSize);
+	}
+	deferredCenterMoves.clear();
+	centerOnlyTracking = true;
+}
+
+void Cube::FlushDeferredCenterMoves()
+{
+	if (!centerOnlyTracking)
+	{
+		return;
+	}
+
+	std::array<int, 6> finalOrientations{};
+	for (byte face = 0; face < 6; ++face)
+	{
+		if (!fastCenterReplay) finalOrientations[face] = faces[face].orientation;
+		faces[face].orientation = centerTrackingInitialOrientations[face];
+	}
+
+	const auto replayStarted = ProfileClock::now();
+	Profile.deferredMoveCount += deferredCenterMoves.size();
+	if (fastCenterReplay)
+	{
+		// RCube's fast path mutates centers directly. Restore the input to this
+		// pass and execute its recorded commutators as real cube moves. This is the
+		// postprocessing step that turns the abstract solve into a replayable path.
+		const CubeMoveObserver savedMoveObserver = moveObserver;
+		void* const savedMoveObserverContext = moveObserverContext;
+		const CubeProgressObserver savedProgressObserver = progressObserver;
+		void* const savedProgressObserverContext = progressObserverContext;
+		const uint64 savedMoveCount = MoveCount;
+		moveObserver = nullptr;
+		progressObserver = nullptr;
+		centerOnlyTracking = false;
+		for (byte face = 0; face < 6; ++face)
+		{
+			std::copy(
+				centerTrackingInitialFaceData[face].begin(),
+				centerTrackingInitialFaceData[face].end(),
+				faces[face].data);
+			faces[face].orientation = centerTrackingInitialOrientations[face];
+		}
+		const std::size_t replayCount = deferredCenterMoves.size();
+		const std::size_t progressInterval = std::max<std::size_t>(1, replayCount / 500);
+		for (std::size_t index = 0; index < replayCount; ++index)
+		{
+			const DeferredMove& move = deferredCenterMoves[index];
+			Move(move.face, move.depth, move.turns);
+			if (savedProgressObserver != nullptr &&
+				((index + 1) % progressInterval == 0 || index + 1 == replayCount))
+			{
+				const double fraction = static_cast<double>(index + 1) /
+					static_cast<double>(replayCount);
+				const double progress = 70.0 + fraction * 5.0;
+				lastReportedProgressTenths = std::max(
+					lastReportedProgressTenths,
+					static_cast<int>(progress * 10.0));
+				savedProgressObserver(savedProgressObserverContext, progress);
+			}
+		}
+		MoveCount = savedMoveCount;
+		moveObserver = savedMoveObserver;
+		moveObserverContext = savedMoveObserverContext;
+		progressObserver = savedProgressObserver;
+		progressObserverContext = savedProgressObserverContext;
+		deferredCenterMoves.clear();
+		centerOnlyTracking = false;
+		Profile.deferredReplayNs += profileElapsedNs(replayStarted);
+		return;
+	}
+	for (const DeferredMove& move : deferredCenterMoves)
+	{
+		MoveNonCenters(move.face, move.depth, move.turns);
+	}
+	Profile.deferredReplayNs += profileElapsedNs(replayStarted);
+
+	bool orientationMatches = true;
+	for (byte face = 0; face < 6; ++face)
+	{
+		orientationMatches = orientationMatches &&
+			faces[face].orientation == finalOrientations[face];
+		faces[face].orientation = finalOrientations[face];
+	}
+	centerOnlyTracking = false;
+	deferredCenterMoves.clear();
+	if (!orientationMatches)
+	{
+		throw std::runtime_error("deferred RCube move replay changed face orientation");
+	}
+}
+
+bool Cube::CentersSolved() const
+{
+	return CenterMismatchCount() == 0;
+}
+
+uint64 Cube::CenterMismatchCount() const
+{
+	uint64 mismatches = 0;
+	for (byte face = 0; face < 6; ++face)
+	{
+		for (uint row = 1; row < R1; ++row)
+		{
+			for (uint column = 1; column < R1; ++column)
+			{
+				if (faces[face].GetRC(row, column) != face) ++mismatches;
+			}
+		}
+	}
+	return mismatches;
+}
+
+void Cube::MoveNonCenters(byte face, uint depth, int turns)
+{
+	if (face > 5 || depth > R1)
+	{
+		throw std::runtime_error("invalid deferred RCube move");
+	}
+
+	int axis;
+	uint index;
+	int step;
+	switch (face)
+	{
+	case 0: axis = 2; index = depth; step = turns; break;
+	case 1: axis = 0; index = R1 - depth; step = turns; break;
+	case 2: axis = 2; index = R1 - depth; step = -turns; break;
+	case 3: axis = 0; index = depth; step = -turns; break;
+	case 4: axis = 1; index = R1 - depth; step = -turns; break;
+	default: axis = 1; index = depth; step = turns; break;
+	}
+
+	if (axis == 0)
+	{
+		if (index == 0) faces[3].RotatefaceCW(-step);
+		if (index == R1) faces[1].RotatefaceCW(step);
+	}
+	else if (axis == 1)
+	{
+		if (index == 0) faces[5].RotatefaceCW(step);
+		if (index == R1) faces[4].RotatefaceCW(-step);
+	}
+	else
+	{
+		if (index == 0) faces[0].RotatefaceCW(step);
+		if (index == R1) faces[2].RotatefaceCW(-step);
+	}
+
+	Face* cycleFaces[4];
+	int base[4];
+	int delta[4];
+	if (axis == 0)
+	{
+		cycleFaces[0] = &faces[0];
+		cycleFaces[1] = &faces[4];
+		cycleFaces[2] = &faces[2];
+		cycleFaces[3] = &faces[5];
+		base[0] = faces[0].GetPos(0, index);
+		base[1] = faces[4].GetPos(0, index);
+		base[2] = faces[2].GetPos(R1, R1 - index);
+		base[3] = faces[5].GetPos(0, index);
+		delta[0] = faces[0].GetDelta(3);
+		delta[1] = faces[4].GetDelta(3);
+		delta[2] = faces[2].GetDelta(1);
+		delta[3] = faces[5].GetDelta(3);
+	}
+	else if (axis == 1)
+	{
+		cycleFaces[0] = &faces[0];
+		cycleFaces[1] = &faces[1];
+		cycleFaces[2] = &faces[2];
+		cycleFaces[3] = &faces[3];
+		base[0] = faces[0].GetPos(index, 0);
+		base[1] = faces[1].GetPos(index, 0);
+		base[2] = faces[2].GetPos(index, 0);
+		base[3] = faces[3].GetPos(index, 0);
+		delta[0] = faces[0].GetDelta(0);
+		delta[1] = faces[1].GetDelta(0);
+		delta[2] = faces[2].GetDelta(0);
+		delta[3] = faces[3].GetDelta(0);
+	}
+	else
+	{
+		cycleFaces[0] = &faces[1];
+		cycleFaces[1] = &faces[5];
+		cycleFaces[2] = &faces[3];
+		cycleFaces[3] = &faces[4];
+		base[0] = faces[1].GetPos(0, index);
+		base[1] = faces[5].GetPos(R1 - index, 0);
+		base[2] = faces[3].GetPos(R1, R1 - index);
+		base[3] = faces[4].GetPos(index, R1);
+		delta[0] = faces[1].GetDelta(3);
+		delta[1] = faces[5].GetDelta(0);
+		delta[2] = faces[3].GetDelta(1);
+		delta[3] = faces[4].GetDelta(2);
+	}
+
+	const int i0 = (0 - (step & 3)) & 3;
+	const int i1 = (1 - (step & 3)) & 3;
+	const int i2 = (2 - (step & 3)) & 3;
+	const int i3 = (3 - (step & 3)) & 3;
+	const auto rotateAt = [&](uint position)
+	{
+		const int offsets[4] = {
+			base[0] + static_cast<int>(position) * delta[0],
+			base[1] + static_cast<int>(position) * delta[1],
+			base[2] + static_cast<int>(position) * delta[2],
+			base[3] + static_cast<int>(position) * delta[3]
+		};
+		const byte values[4] = {
+			cycleFaces[0]->data[offsets[0]],
+			cycleFaces[1]->data[offsets[1]],
+			cycleFaces[2]->data[offsets[2]],
+			cycleFaces[3]->data[offsets[3]]
+		};
+		cycleFaces[0]->data[offsets[0]] = values[i0];
+		cycleFaces[1]->data[offsets[1]] = values[i1];
+		cycleFaces[2]->data[offsets[2]] = values[i2];
+		cycleFaces[3]->data[offsets[3]] = values[i3];
+	};
+
+	if (index == 0 || index == R1)
+	{
+		for (uint position = 0; position < RowSize; ++position)
+		{
+			rotateAt(position);
+		}
+	}
+	else
+	{
+		rotateAt(0);
+		rotateAt(R1);
+	}
 }
 
 //Pairs of edge colors
@@ -280,19 +543,72 @@ void Cube::Solve()
 	}
 
 	//Odd size cubes need to have their center pieces aligned first
+	auto phaseStarted = ProfileClock::now();
 	AlignTrueCenters();
+	Profile.alignNs += profileElapsedNs(phaseStarted);
 
 	//Stage 0 through 14 (solve centers)
 	if (Stage <= 14)
 	{
-		SolveCenters();
+		if (fastCenterReplay)
+		{
+			constexpr int maxCenterReplayPasses = 2;
+			bool centersSolved = false;
+			for (int pass = 0; pass < maxCenterReplayPasses; ++pass)
+			{
+				centerReplayPass = pass;
+				fastCenterReplay = pass == 0;
+				Stage = 0;
+				QState = 0;
+				Itteration = 0;
+				StartCenterOnlyTracking();
+				phaseStarted = ProfileClock::now();
+				SolveCenters();
+				Profile.centerNs += profileElapsedNs(phaseStarted);
+				if (pass == 0 && moveObserver != nullptr)
+				{
+					// The fast abstract center result is ready. Large-cube clients can
+					// begin replay while exact center corrections are reconstructed.
+					moveObserver(moveObserverContext, 0xFF, 0, 0);
+				}
+				FlushDeferredCenterMoves();
+				if (CentersSolved())
+				{
+					centersSolved = true;
+					break;
+				}
+				if (std::getenv("RCUBE_PROFILE") != nullptr)
+				{
+					std::fprintf(stderr, "RCUBE_PROFILE fast_center_residual=%llu\n",
+						static_cast<unsigned long long>(CenterMismatchCount()));
+				}
+			}
+			fastCenterReplay = false;
+			if (!centersSolved)
+			{
+				throw std::runtime_error("fast RCube center replay did not converge after 8 passes");
+			}
+		}
+		else
+		{
+			if (Stage == 0 && moveObserver != nullptr)
+			{
+				StartCenterOnlyTracking();
+			}
+			phaseStarted = ProfileClock::now();
+			SolveCenters();
+			Profile.centerNs += profileElapsedNs(phaseStarted);
+			FlushDeferredCenterMoves();
+		}
 	}
 
 	//Stage 15 (solve corners)
 	if (Stage == 15)
 	{
 		SaveCubeState();
+		phaseStarted = ProfileClock::now();
 		SolveCorners();
+		Profile.cornerNs += profileElapsedNs(phaseStarted);
 	}
 
 	//State 16 (solve edges)
@@ -300,12 +616,16 @@ void Cube::Solve()
 	{
 		if (IsEven)
 		{
+			phaseStarted = ProfileClock::now();
 			SolveEdgesEven();
+			Profile.edgeNs += profileElapsedNs(phaseStarted);
 		}
 		else
 		{
+			phaseStarted = ProfileClock::now();
 			SolveEdgesOdd();
 			if (!this->IsCubeSolved()) SolveEdgesOdd();
+			Profile.edgeNs += profileElapsedNs(phaseStarted);
 		}
 	}
 
@@ -331,11 +651,11 @@ void Cube::ReportSolveProgress()
 	}
 
 	const double estimate = std::max(0.0, std::min(99.0, EstimatedSolveProgress()));
-	const int progress = static_cast<int>(estimate);
-	if (progress > lastReportedProgress)
+	const int progressTenths = static_cast<int>(estimate * 10.0);
+	if (progressTenths > lastReportedProgressTenths)
 	{
-		lastReportedProgress = progress;
-		progressObserver(progressObserverContext, static_cast<double>(progress));
+		lastReportedProgressTenths = progressTenths;
+		progressObserver(progressObserverContext, static_cast<double>(progressTenths) / 10.0);
 	}
 }
 
@@ -375,11 +695,16 @@ double Cube::EstimatedSolveProgress()
 
 	if (Stage <= 14)
 	{
+		const double centersStart = centerReplayPass == 0 ? 0.0 : 75.0;
+		const double centerProgressEnd = centerReplayPass == 0 ? centersEnd : cornersEnd - 1.0;
 		const double centerStage = static_cast<double>(Stage);
-		const double centerProgress = Itteration > 0
-			? static_cast<double>(Itteration) / static_cast<double>(RowSize)
+		const double rowsPerQuadrant = static_cast<double>(R1 - Mid + 1);
+		const double rowProgress = Itteration >= Mid && Itteration <= R1
+			? static_cast<double>(Itteration - Mid) / rowsPerQuadrant
 			: 0.0;
-		return (centerStage + centerProgress) / 15.0 * centersEnd;
+		const double quadrantProgress = (static_cast<double>(QState) + rowProgress) / 4.0;
+		return centersStart + (centerStage + quadrantProgress) / 15.0 *
+			(centerProgressEnd - centersStart);
 	}
 
 	if (Stage == 15)
@@ -592,6 +917,8 @@ void Cube::PushCenterPieces(byte src, byte dst, byte color)
 	if (IsOpposite(src, dst)) d = 2;
 
 	auto mstack = std::make_unique<uint[]>(Mid);		//Temporary array to keep track of columns that are being moved
+	std::unique_ptr<int[]> positionScratch;
+	std::unique_ptr<SparseSlotScratch> sparseSlotScratch;
 
 	uint stkptr = 0;
 	uint pieces = 0;
@@ -613,6 +940,7 @@ void Cube::PushCenterPieces(byte src, byte dst, byte color)
 				//Save cube state every 1.0 hours
 				if (CurrentProcessDuration() >= 1.0)
 				{
+					FlushDeferredCenterMoves();
 					SaveCubeState();
 				}
 			}
@@ -621,6 +949,7 @@ void Cube::PushCenterPieces(byte src, byte dst, byte color)
 			{
 				pieces = 0;
 				stkptr = 0;
+				auto scanStarted = ProfileClock::now();
 				for (uint c = 1; c < Mid; ++c)
 				{
 					if (faces[src].GetRCQ(r, c, sq) == color)
@@ -632,6 +961,7 @@ void Cube::PushCenterPieces(byte src, byte dst, byte color)
 						}
 					}
 				}
+				Profile.centerScanNs += profileElapsedNs(scanStarted);
 
 				//The row is clear - move on
 				if (pieces == 0) break;
@@ -643,19 +973,58 @@ void Cube::PushCenterPieces(byte src, byte dst, byte color)
 					continue;
 				}
 
-				if (moveObserver == nullptr)
+				if (moveObserver == nullptr || fastCenterReplay)
 				{
 					OptomizedMovement(mstack.get(), stkptr, r, src, dst, sq, dq);
+					if (fastCenterReplay)
+					{
+						RecordCenterCommutator(srcl, mstack.get(), stkptr, -d, dst, r);
+					}
 				}
 				else
 				{
-					for (uint c = 0; c < stkptr; ++c) Move(srcl, mstack[c], -d);
-					Move(dst, 0, 1);
-					Move(srcl, r, -d);
-					Move(dst, 0, -1);
-					for (uint c = 0; c < stkptr; ++c) Move(srcl, mstack[c], d);
-					Move(dst, 0, 1);
-					Move(srcl, r, d);
+					if (!sparseSlotScratch)
+					{
+						sparseSlotScratch = std::make_unique<SparseSlotScratch>();
+						std::size_t capacity = 1;
+						const std::size_t expectedCandidates = static_cast<std::size_t>(RowSize) * 20;
+						while (capacity < expectedCandidates * 2) capacity <<= 1;
+						sparseSlotScratch->keys.resize(capacity);
+						sparseSlotScratch->generations.assign(capacity, 0);
+						sparseSlotScratch->selectedLayers.resize(RowSize);
+						sparseSlotScratch->middleSupport.reserve(static_cast<std::size_t>(RowSize) * 12);
+						sparseSlotScratch->trailingSupport.reserve(static_cast<std::size_t>(RowSize) * 8);
+						sparseSlotScratch->trailingPreimage.reserve(static_cast<std::size_t>(RowSize) * 8);
+						sparseSlotScratch->candidates.reserve(expectedCandidates);
+						sparseSlotScratch->destinations.reserve(expectedCandidates);
+						sparseSlotScratch->values.reserve(expectedCandidates);
+					}
+					auto sparseStarted = ProfileClock::now();
+					const bool sparseApplied = MoveCenterCommutatorSparse(
+						srcl,
+						mstack.get(),
+						stkptr,
+						-d,
+						dst,
+						r,
+						*sparseSlotScratch);
+					Profile.centerSparseNs += profileElapsedNs(sparseStarted);
+					++Profile.sparseCalls;
+					if (!sparseApplied)
+					{
+						FlushDeferredCenterMoves();
+						if (!positionScratch)
+						{
+							positionScratch = std::make_unique<int[]>(static_cast<std::size_t>(Mid) * 4);
+						}
+						MoveCenterSlices(srcl, mstack.get(), stkptr, -d, positionScratch.get());
+						Move(dst, 0, 1);
+						Move(srcl, r, -d);
+						Move(dst, 0, -1);
+						MoveCenterSlices(srcl, mstack.get(), stkptr, d, positionScratch.get());
+						Move(dst, 0, 1);
+						Move(srcl, r, d);
+					}
 				}
 			}
 		}
@@ -669,6 +1038,714 @@ void Cube::PushCenterPieces(byte src, byte dst, byte color)
 
 	QState = 0;
 	Itteration = 0;
+}
+
+void Cube::RecordCenterCommutator(
+	byte sideFace,
+	const uint* depths,
+	uint count,
+	int turns,
+	byte destinationFace,
+	uint row)
+{
+	const auto recordMove = [this](byte face, uint depth, int moveTurns)
+	{
+		deferredCenterMoves.push_back({
+			static_cast<uint16_t>(depth),
+			static_cast<int8_t>(moveTurns),
+			face
+		});
+		CountMoves(1);
+		moveObserver(moveObserverContext, face, depth, moveTurns);
+	};
+	for (uint i = 0; i < count; ++i) recordMove(sideFace, depths[i], turns);
+	recordMove(destinationFace, 0, 1);
+	recordMove(sideFace, row, turns);
+	recordMove(destinationFace, 0, -1);
+	for (uint i = 0; i < count; ++i) recordMove(sideFace, depths[i], -turns);
+	recordMove(destinationFace, 0, 1);
+	recordMove(sideFace, row, -turns);
+}
+
+void Cube::MoveCenterSlices(
+	byte face,
+	const uint* depths,
+	uint count,
+	int turns,
+	int* positionScratch)
+{
+	byte* f0;
+	byte* f1;
+	byte* f2;
+	byte* f3;
+	int d0;
+	int d1;
+	int d2;
+	int d3;
+	int step;
+	int axis;
+
+	switch (face)
+	{
+	case 0:
+		axis = 2;
+		step = turns;
+		break;
+	case 1:
+		axis = 0;
+		step = turns;
+		break;
+	case 2:
+		axis = 2;
+		step = -turns;
+		break;
+	case 3:
+		axis = 0;
+		step = -turns;
+		break;
+	case 4:
+		axis = 1;
+		step = -turns;
+		break;
+	case 5:
+		axis = 1;
+		step = turns;
+		break;
+	default:
+		return;
+	}
+
+	switch (axis)
+	{
+	case 0:
+		f0 = faces[0].data;
+		f1 = faces[4].data;
+		f2 = faces[2].data;
+		f3 = faces[5].data;
+		d0 = faces[0].GetDelta(3);
+		d1 = faces[4].GetDelta(3);
+		d2 = faces[2].GetDelta(1);
+		d3 = faces[5].GetDelta(3);
+		break;
+	case 1:
+		f0 = faces[0].data;
+		f1 = faces[1].data;
+		f2 = faces[2].data;
+		f3 = faces[3].data;
+		d0 = faces[0].GetDelta(0);
+		d1 = faces[1].GetDelta(0);
+		d2 = faces[2].GetDelta(0);
+		d3 = faces[3].GetDelta(0);
+		break;
+	default:
+		f0 = faces[1].data;
+		f1 = faces[5].data;
+		f2 = faces[3].data;
+		f3 = faces[4].data;
+		d0 = faces[1].GetDelta(3);
+		d1 = faces[5].GetDelta(0);
+		d2 = faces[3].GetDelta(1);
+		d3 = faces[4].GetDelta(2);
+		break;
+	}
+
+	for (uint i = 0; i < count; ++i)
+	{
+		const uint index = (face == 1 || face == 2 || face == 4)
+			? R1 - depths[i]
+			: depths[i];
+		int* p = positionScratch + i * 4;
+		if (axis == 0)
+		{
+			p[0] = faces[0].GetPos(0, index);
+			p[1] = faces[4].GetPos(0, index);
+			p[2] = faces[2].GetPos(R1, R1 - index);
+			p[3] = faces[5].GetPos(0, index);
+		}
+		else if (axis == 1)
+		{
+			p[0] = faces[0].GetPos(index, 0);
+			p[1] = faces[1].GetPos(index, 0);
+			p[2] = faces[2].GetPos(index, 0);
+			p[3] = faces[3].GetPos(index, 0);
+		}
+		else
+		{
+			p[0] = faces[1].GetPos(0, index);
+			p[1] = faces[5].GetPos(R1 - index, 0);
+			p[2] = faces[3].GetPos(R1, R1 - index);
+			p[3] = faces[4].GetPos(index, R1);
+		}
+
+		CountMoves(1);
+		if (moveObserver != nullptr)
+		{
+			moveObserver(moveObserverContext, face, depths[i], turns);
+		}
+	}
+
+	const int i0 = (0 - (step & 3)) & 3;
+	const int i1 = (1 - (step & 3)) & 3;
+	const int i2 = (2 - (step & 3)) & 3;
+	const int i3 = (3 - (step & 3)) & 3;
+	const auto rotateAt = [&](int* p)
+	{
+		const byte values[4] = {f0[p[0]], f1[p[1]], f2[p[2]], f3[p[3]]};
+		f0[p[0]] = values[i0];
+		f1[p[1]] = values[i1];
+		f2[p[2]] = values[i2];
+		f3[p[3]] = values[i3];
+		p[0] += d0;
+		p[1] += d1;
+		p[2] += d2;
+		p[3] += d3;
+	};
+	if (axis == 1)
+	{
+		for (uint i = 0; i < count; ++i)
+		{
+			int* p = positionScratch + i * 4;
+			for (uint row = 0; row < RowSize; ++row)
+			{
+				rotateAt(p);
+			}
+		}
+	}
+	else
+	{
+		for (uint row = 0; row < RowSize; ++row)
+		{
+			for (uint i = 0; i < count; ++i)
+			{
+				rotateAt(positionScratch + i * 4);
+			}
+		}
+	}
+}
+
+bool Cube::MoveCenterCommutatorSparse(
+	byte sideFace,
+	const uint* depths,
+	uint count,
+	int turns,
+	byte destinationFace,
+	uint row,
+	SparseSlotScratch& scratch)
+{
+	struct MoveSpec
+	{
+		byte face;
+		uint depth;
+		int turns;
+	};
+	struct SliceCycle
+	{
+		byte face[4];
+		int base[4];
+		int delta[4];
+		int step;
+	};
+
+	if (sideFace > 5 || destinationFace > 5 || count == 0 || turns == 0)
+	{
+		return false;
+	}
+	if (scratch.keys.empty() || scratch.keys.size() != scratch.generations.size())
+	{
+		return false;
+	}
+	if (++scratch.generation == 0)
+	{
+		std::fill(scratch.generations.begin(), scratch.generations.end(), 0);
+		scratch.generation = 1;
+	}
+	const uint32_t generation = scratch.generation;
+	const std::size_t hashMask = scratch.keys.size() - 1;
+	const auto slotKey = [](uint64_t slot)
+	{
+		return static_cast<uint32_t>(slot + 1);
+	};
+	const auto hashIndex = [&hashMask](uint32_t key)
+	{
+		return (static_cast<std::size_t>(key * 2654435761u)) & hashMask;
+	};
+	const auto containsSlot = [&scratch, generation, &hashIndex, &slotKey](uint64_t slot)
+	{
+		const uint32_t key = slotKey(slot);
+		std::size_t index = hashIndex(key);
+		while (scratch.generations[index] == generation)
+		{
+			if (scratch.keys[index] == key) return true;
+			index = (index + 1) & (scratch.keys.size() - 1);
+		}
+		return false;
+	};
+
+	// Face turns are virtual orientation changes; slice permutations address raw face buffers.
+	const auto getOrientations = [this]()
+	{
+		std::array<int, 6> orientation{};
+		for (byte face = 0; face < 6; ++face)
+		{
+			orientation[face] = faces[face].orientation;
+		}
+		return orientation;
+	};
+	const std::array<int, 6> initialOrientations = getOrientations();
+	const auto getOrientationCode = [this]()
+	{
+		uint32_t code = 0;
+		for (byte face = 0; face < 6; ++face)
+		{
+			code |= static_cast<uint32_t>(faces[face].orientation & 3) << (face * 2);
+		}
+		return code;
+	};
+	const auto setOrientations = [this](const std::array<int, 6>& orientation)
+	{
+		for (byte face = 0; face < 6; ++face)
+		{
+			faces[face].orientation = orientation[face];
+		}
+	};
+	const auto moveAxis = [](byte face)
+	{
+		return face == 0 || face == 2 ? 2 : face == 1 || face == 3 ? 0 : 1;
+	};
+	const auto moveIndex = [this](byte face, uint depth)
+	{
+		return (face == 1 || face == 2 || face == 4) ? R1 - depth : depth;
+	};
+	const auto updateOrientation = [this](byte face, uint depth, int moveTurns)
+	{
+		switch (face)
+		{
+		case 0:
+			if (depth == 0) faces[0].RotatefaceCW(moveTurns);
+			if (depth == R1) faces[2].RotatefaceCW(-moveTurns);
+			break;
+		case 1:
+			if (depth == R1) faces[3].RotatefaceCW(-moveTurns);
+			if (depth == 0) faces[1].RotatefaceCW(moveTurns);
+			break;
+		case 2:
+			if (depth == R1) faces[0].RotatefaceCW(-moveTurns);
+			if (depth == 0) faces[2].RotatefaceCW(moveTurns);
+			break;
+		case 3:
+			if (depth == 0) faces[3].RotatefaceCW(moveTurns);
+			if (depth == R1) faces[1].RotatefaceCW(-moveTurns);
+			break;
+		case 4:
+			if (depth == R1) faces[5].RotatefaceCW(-moveTurns);
+			if (depth == 0) faces[4].RotatefaceCW(moveTurns);
+			break;
+		case 5:
+			if (depth == 0) faces[5].RotatefaceCW(moveTurns);
+			if (depth == R1) faces[4].RotatefaceCW(-moveTurns);
+			break;
+		}
+	};
+	const auto makeCycle = [this, &moveAxis, &moveIndex](byte face, uint depth, int moveTurns)
+	{
+		SliceCycle cycle{};
+		const int axis = moveAxis(face);
+		const uint index = moveIndex(face, depth);
+		cycle.step = (face == 2 || face == 3 || face == 4) ? -moveTurns : moveTurns;
+
+		if (axis == 0)
+		{
+			cycle.face[0] = 0; cycle.face[1] = 4; cycle.face[2] = 2; cycle.face[3] = 5;
+			cycle.base[0] = faces[0].GetPos(0, index);
+			cycle.base[1] = faces[4].GetPos(0, index);
+			cycle.base[2] = faces[2].GetPos(R1, R1 - index);
+			cycle.base[3] = faces[5].GetPos(0, index);
+			cycle.delta[0] = faces[0].GetDelta(3);
+			cycle.delta[1] = faces[4].GetDelta(3);
+			cycle.delta[2] = faces[2].GetDelta(1);
+			cycle.delta[3] = faces[5].GetDelta(3);
+		}
+		else if (axis == 1)
+		{
+			cycle.face[0] = 0; cycle.face[1] = 1; cycle.face[2] = 2; cycle.face[3] = 3;
+			cycle.base[0] = faces[0].GetPos(index, 0);
+			cycle.base[1] = faces[1].GetPos(index, 0);
+			cycle.base[2] = faces[2].GetPos(index, 0);
+			cycle.base[3] = faces[3].GetPos(index, 0);
+			cycle.delta[0] = faces[0].GetDelta(0);
+			cycle.delta[1] = faces[1].GetDelta(0);
+			cycle.delta[2] = faces[2].GetDelta(0);
+			cycle.delta[3] = faces[3].GetDelta(0);
+		}
+		else
+		{
+			cycle.face[0] = 1; cycle.face[1] = 5; cycle.face[2] = 3; cycle.face[3] = 4;
+			cycle.base[0] = faces[1].GetPos(0, index);
+			cycle.base[1] = faces[5].GetPos(R1 - index, 0);
+			cycle.base[2] = faces[3].GetPos(R1, R1 - index);
+			cycle.base[3] = faces[4].GetPos(index, R1);
+			cycle.delta[0] = faces[1].GetDelta(3);
+			cycle.delta[1] = faces[5].GetDelta(0);
+			cycle.delta[2] = faces[3].GetDelta(1);
+			cycle.delta[3] = faces[4].GetDelta(2);
+		}
+		return cycle;
+	};
+	const uint64_t faceDataSize = faces[0].DataSize;
+	const uint faceShift = faces[0].BS * 2;
+	const uint64_t faceMask = faceDataSize - 1;
+	const auto encode = [faceShift](byte face, int offset)
+	{
+		return (static_cast<uint64_t>(face) << faceShift) | static_cast<uint64_t>(offset);
+	};
+	const auto isCenterSlot = [this, &initialOrientations, faceShift, faceMask](uint64_t slot)
+	{
+		const byte face = static_cast<byte>(slot >> faceShift);
+		const uint offset = static_cast<uint>(slot & faceMask);
+		const uint memoryRow = offset >> faces[face].BS;
+		const uint memoryColumn = offset & (faces[face].MemRowSize - 1);
+		uint row;
+		uint column;
+		switch (initialOrientations[face])
+		{
+		case 0: row = memoryRow; column = memoryColumn; break;
+		case 1: row = R1 - memoryColumn; column = memoryRow; break;
+		case 2: row = R1 - memoryRow; column = R1 - memoryColumn; break;
+		default: row = memoryColumn; column = R1 - memoryRow; break;
+		}
+		return row > 0 && row < R1 && column > 0 && column < R1;
+	};
+	const auto mapPreparedSlot = [this, &encode, faceShift, faceMask](uint64_t slot, const SliceCycle& cycle)
+	{
+		const byte slotFace = static_cast<byte>(slot >> faceShift);
+		const int offset = static_cast<int>(slot & faceMask);
+		for (int group = 0; group < 4; ++group)
+		{
+			if (cycle.face[group] != slotFace) continue;
+			const int difference = offset - cycle.base[group];
+			const int delta = cycle.delta[group];
+			int position;
+			if (delta == 1)
+			{
+				position = difference;
+			}
+			else if (delta == -1)
+			{
+				position = -difference;
+			}
+			else if (delta == static_cast<int>(faces[slotFace].MemRowSize) ||
+				delta == -static_cast<int>(faces[slotFace].MemRowSize))
+			{
+				const uint magnitude = static_cast<uint>(difference < 0 ? -difference : difference);
+				const uint stride = faces[slotFace].MemRowSize;
+				if ((magnitude & (stride - 1)) != 0) continue;
+				const int rowOffset = static_cast<int>(magnitude >> faces[slotFace].BS);
+				position = ((difference < 0) != (delta < 0)) ? -rowOffset : rowOffset;
+			}
+			else
+			{
+				if (difference % delta != 0) continue;
+				position = difference / delta;
+			}
+			if (position < 0 || static_cast<uint>(position) >= RowSize) continue;
+			const int destinationGroup = (group + (cycle.step & 3)) & 3;
+			return encode(
+				cycle.face[destinationGroup],
+				cycle.base[destinationGroup] + position * cycle.delta[destinationGroup]);
+		}
+		return slot;
+	};
+	const auto axisLayerForSlot = [this, &moveAxis, faceShift, faceMask](uint64_t slot, int axis, int& layer)
+	{
+		const byte face = static_cast<byte>(slot >> faceShift);
+		const uint offset = static_cast<uint>(slot & faceMask);
+		const uint memoryRow = offset >> faces[face].BS;
+		const uint memoryColumn = offset & (faces[face].MemRowSize - 1);
+		uint r;
+		uint c;
+		switch (faces[face].orientation)
+		{
+		case 0: r = memoryRow; c = memoryColumn; break;
+		case 1: r = R1 - memoryColumn; c = memoryRow; break;
+		case 2: r = R1 - memoryRow; c = R1 - memoryColumn; break;
+		default: r = memoryColumn; c = R1 - memoryRow; break;
+		}
+		if (axis == 0)
+		{
+			if (face == 0 || face == 4 || face == 5) layer = static_cast<int>(c);
+			else if (face == 2) layer = static_cast<int>(R1 - c);
+			else return false;
+		}
+		else if (axis == 1)
+		{
+			if (face < 4) layer = static_cast<int>(r);
+			else return false;
+		}
+		else
+		{
+			if (face == 1) layer = static_cast<int>(c);
+			else if (face == 5) layer = static_cast<int>(R1 - r);
+			else if (face == 3) layer = static_cast<int>(R1 - c);
+			else if (face == 4) layer = static_cast<int>(r);
+			else return false;
+		}
+		return true;
+	};
+	std::vector<uint8_t>& selectedLayers = scratch.selectedLayers;
+	std::fill(selectedLayers.begin(), selectedLayers.end(), 0);
+	for (uint i = 0; i < count; ++i)
+	{
+		if (depths[i] > R1) return false;
+		selectedLayers[moveIndex(sideFace, depths[i])] = 1;
+	}
+	const auto mapBatchSlot = [&](uint64_t slot, int batchTurns)
+	{
+		int layer;
+		const int axis = moveAxis(sideFace);
+		if (!axisLayerForSlot(slot, axis, layer) || selectedLayers[layer] == 0)
+		{
+			return slot;
+		}
+		const uint depth = (sideFace == 1 || sideFace == 2 || sideFace == 4)
+			? R1 - static_cast<uint>(layer)
+			: static_cast<uint>(layer);
+		return mapPreparedSlot(slot, makeCycle(sideFace, depth, batchTurns));
+	};
+	const auto mapBatch = [&mapBatchSlot](std::vector<uint64_t>& slots, int batchTurns)
+	{
+		for (uint64_t& slot : slots) slot = mapBatchSlot(slot, batchTurns);
+	};
+	const auto applyMoveToSlots = [&updateOrientation, &makeCycle, &mapPreparedSlot](
+		std::vector<uint64_t>& slots,
+		const MoveSpec& move)
+	{
+		updateOrientation(move.face, move.depth, move.turns);
+		const SliceCycle cycle = makeCycle(move.face, move.depth, move.turns);
+		for (uint64_t& slot : slots) slot = mapPreparedSlot(slot, cycle);
+	};
+	std::array<std::array<int, 6>, 3> before{};
+	std::array<std::array<int, 6>, 3> after{};
+	std::array<SliceCycle, 3> forwardCycles{};
+	std::array<SliceCycle, 3> inverseCycles{};
+	const auto collectSequenceSupport = [&] (
+		const MoveSpec* moves,
+		std::size_t moveCount,
+		std::vector<uint64_t>& support)
+	{
+		const std::array<int, 6> initialOrientations = getOrientations();
+		support.clear();
+		support.reserve(moveCount * static_cast<std::size_t>(RowSize) * 4);
+		for (std::size_t i = 0; i < moveCount; ++i)
+		{
+			const MoveSpec& move = moves[i];
+			before[i] = getOrientations();
+			updateOrientation(move.face, move.depth, move.turns);
+			after[i] = getOrientations();
+			forwardCycles[i] = makeCycle(move.face, move.depth, move.turns);
+		}
+
+		for (std::size_t i = 0; i < moveCount; ++i)
+		{
+			setOrientations(after[i]);
+			updateOrientation(moves[i].face, moves[i].depth, -moves[i].turns);
+			inverseCycles[i] = makeCycle(moves[i].face, moves[i].depth, -moves[i].turns);
+			setOrientations(before[i]);
+		}
+
+		for (std::size_t moveIndex = 0; moveIndex < moveCount; ++moveIndex)
+		{
+			const SliceCycle& cycle = forwardCycles[moveIndex];
+			for (int group = 0; group < 4; ++group)
+			{
+				for (uint position = 0; position < RowSize; ++position)
+				{
+					uint64_t slot = encode(
+						cycle.face[group],
+						cycle.base[group] + static_cast<int>(position) * cycle.delta[group]);
+					for (std::size_t previous = moveIndex; previous > 0; --previous)
+					{
+						slot = mapPreparedSlot(slot, inverseCycles[previous - 1]);
+					}
+					// Slice turns preserve piece class, so only center preimages matter here.
+					if (!centerOnlyTracking || isCenterSlot(slot))
+					{
+						support.push_back(slot);
+					}
+				}
+			}
+		}
+		setOrientations(initialOrientations);
+		return support;
+	};
+	const auto collectConjugateSupport = [&] (
+		const MoveSpec& outerMove,
+		const MoveSpec& innerMove,
+		std::vector<uint64_t>& support)
+	{
+		const std::array<int, 6> supportOrientations = getOrientations();
+		updateOrientation(outerMove.face, outerMove.depth, outerMove.turns);
+		const SliceCycle innerCycle = makeCycle(
+			innerMove.face, innerMove.depth, innerMove.turns);
+		const std::array<int, 6> afterOuter = getOrientations();
+		setOrientations(afterOuter);
+		updateOrientation(outerMove.face, outerMove.depth, -outerMove.turns);
+		const SliceCycle inverseOuterCycle = makeCycle(
+			outerMove.face, outerMove.depth, -outerMove.turns);
+		setOrientations(supportOrientations);
+
+		support.clear();
+		support.reserve(static_cast<std::size_t>(RowSize) * 4);
+		for (int group = 0; group < 4; ++group)
+		{
+			for (uint position = 0; position < RowSize; ++position)
+			{
+				uint64_t slot = encode(
+					innerCycle.face[group],
+					innerCycle.base[group] + static_cast<int>(position) * innerCycle.delta[group]);
+				slot = mapPreparedSlot(slot, inverseOuterCycle);
+				if (!centerOnlyTracking || isCenterSlot(slot)) support.push_back(slot);
+			}
+		}
+	};
+
+	// The commutator is A M A^-1 N. Pull M and N's strip support back to the
+	// input state so only slots that can change need to be replayed.
+	const MoveSpec turnDestination{destinationFace, 0, 1};
+	const MoveSpec undoDestination{destinationFace, 0, -1};
+	const MoveSpec turnSide{sideFace, row, turns};
+	const MoveSpec undoSide{sideFace, row, -turns};
+	const std::array<MoveSpec, 3> middleMoves{turnDestination, turnSide, undoDestination};
+	const std::array<MoveSpec, 2> trailingMoves{turnDestination, undoSide};
+	const uint32_t supportOrientationCode = getOrientationCode();
+	SparseSlotScratch::SupportCacheEntry& supportEntry =
+		scratch.supportCache[supportOrientationCode & 3u];
+	if (!supportEntry.valid || supportEntry.row != row ||
+		supportEntry.orientationCode != supportOrientationCode)
+	{
+		auto supportStarted = ProfileClock::now();
+	collectConjugateSupport(turnDestination, turnSide, supportEntry.middle);
+		collectSequenceSupport(trailingMoves.data(), trailingMoves.size(), supportEntry.trailing);
+		Profile.centerSupportNs += profileElapsedNs(supportStarted);
+		++Profile.supportCacheMisses;
+		supportEntry.row = row;
+		supportEntry.orientationCode = supportOrientationCode;
+		supportEntry.valid = true;
+	}
+	std::vector<uint64_t>& middleSupport = supportEntry.middle;
+	std::vector<uint64_t>& trailingSupport = supportEntry.trailing;
+
+	std::vector<uint64_t>& candidates = scratch.candidates;
+	auto candidateStarted = ProfileClock::now();
+	candidates.clear();
+	candidates.reserve(static_cast<std::size_t>(RowSize) * 20);
+	const auto insertCandidate = [&scratch, generation, &hashIndex, &slotKey, &candidates](
+		uint64_t slot)
+	{
+		const uint32_t key = slotKey(slot);
+		std::size_t index = hashIndex(key);
+		while (scratch.generations[index] == generation)
+		{
+			if (scratch.keys[index] == key) return true;
+			index = (index + 1) & (scratch.keys.size() - 1);
+		}
+		scratch.generations[index] = generation;
+		scratch.keys[index] = key;
+		candidates.push_back(slot);
+		return true;
+	};
+	for (uint64_t slot : middleSupport)
+	{
+		if (!insertCandidate(mapBatchSlot(slot, -turns))) return false;
+	}
+
+	std::vector<uint64_t>& trailingPreimage = scratch.trailingPreimage;
+	trailingPreimage.assign(trailingSupport.begin(), trailingSupport.end());
+	mapBatch(trailingPreimage, turns);
+	applyMoveToSlots(trailingPreimage, MoveSpec{destinationFace, 0, 1});
+	applyMoveToSlots(trailingPreimage, MoveSpec{sideFace, row, -turns});
+	applyMoveToSlots(trailingPreimage, MoveSpec{destinationFace, 0, -1});
+	mapBatch(trailingPreimage, -turns);
+	setOrientations(initialOrientations);
+	for (uint64_t slot : trailingPreimage)
+	{
+		if (!insertCandidate(slot)) return false;
+	}
+	Profile.centerCandidateNs += profileElapsedNs(candidateStarted);
+
+	std::vector<uint64_t>& destinations = scratch.destinations;
+	auto destinationStarted = ProfileClock::now();
+	destinations.assign(candidates.begin(), candidates.end());
+	mapBatch(destinations, turns);
+	applyMoveToSlots(destinations, turnDestination);
+	applyMoveToSlots(destinations, turnSide);
+	applyMoveToSlots(destinations, undoDestination);
+	mapBatch(destinations, -turns);
+	applyMoveToSlots(destinations, turnDestination);
+	applyMoveToSlots(destinations, undoSide);
+	Profile.centerDestinationNs += profileElapsedNs(destinationStarted);
+
+	// Keep the literal replay path available if the computed sparse support is incomplete.
+	auto validationStarted = ProfileClock::now();
+	if (!std::all_of(destinations.begin(), destinations.end(), containsSlot))
+	{
+		setOrientations(initialOrientations);
+		return false;
+	}
+	Profile.centerValidationNs += profileElapsedNs(validationStarted);
+
+	auto dataStarted = ProfileClock::now();
+	std::vector<byte>& values = scratch.values;
+	values.resize(candidates.size());
+	for (std::size_t i = 0; i < candidates.size(); ++i)
+	{
+		if (centerOnlyTracking)
+		{
+			if (isCenterSlot(candidates[i]) != isCenterSlot(destinations[i]))
+			{
+				setOrientations(initialOrientations);
+				return false;
+			}
+			if (!isCenterSlot(candidates[i])) continue;
+		}
+		const byte face = static_cast<byte>(candidates[i] >> faceShift);
+		const uint offset = static_cast<uint>(candidates[i] & faceMask);
+		values[i] = faces[face].data[offset];
+	}
+	for (std::size_t i = 0; i < destinations.size(); ++i)
+	{
+		if (centerOnlyTracking && !isCenterSlot(candidates[i])) continue;
+		const byte face = static_cast<byte>(destinations[i] >> faceShift);
+		const uint offset = static_cast<uint>(destinations[i] & faceMask);
+		faces[face].data[offset] = values[i];
+	}
+	Profile.centerDataNs += profileElapsedNs(dataStarted);
+
+	const auto recordMove = [this](byte face, uint depth, int moveTurns)
+	{
+		if (centerOnlyTracking)
+		{
+			deferredCenterMoves.push_back({
+				static_cast<uint16_t>(depth),
+				static_cast<int8_t>(moveTurns),
+				face
+			});
+		}
+		CountMoves(1);
+		if (moveObserver != nullptr)
+		{
+			moveObserver(moveObserverContext, face, depth, moveTurns);
+		}
+	};
+	auto recordStarted = ProfileClock::now();
+	for (uint i = 0; i < count; ++i) recordMove(sideFace, depths[i], turns);
+	recordMove(destinationFace, 0, 1);
+	recordMove(sideFace, row, turns);
+	recordMove(destinationFace, 0, -1);
+	for (uint i = 0; i < count; ++i) recordMove(sideFace, depths[i], -turns);
+	recordMove(destinationFace, 0, 1);
+	recordMove(sideFace, row, -turns);
+	Profile.centerRecordNs += profileElapsedNs(recordStarted);
+	return true;
 }
 
 //Speed up the processing by eliminating uneeded memory swapping
@@ -685,7 +1762,10 @@ void Cube::OptomizedMovement(uint* mstack, int stkptr, uint r, byte src, byte ds
 		faces[src].SetRCQ(r, mstack[c], sq, b);
 	}
 
-	CountMoves((((uint64)stkptr) << 1) + 5);
+	if (moveObserver == nullptr)
+	{
+		CountMoves((((uint64)stkptr) << 1) + 5);
+	}
 }
 
 //Find the correct commuator map
@@ -1851,7 +2931,11 @@ void Cube::Reset()
 	MoveCounter = 0;
 	FrameNumber = 0;
 	Hours = 0.0;
+	centerOnlyTracking = false;
+	deferredCenterMoves.clear();
+	centerTrackingInitialOrientations.fill(0);
 	memset(EdgeState, 0, 12);
+	Profile = {};
 	Stage = 0;			//stage of the solve (used for recovering from a restart)
 	QState = 0;			//current quadrant being solved
 	Itteration = 0;		//itteration of the current stage 

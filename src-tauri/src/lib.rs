@@ -5,6 +5,7 @@ mod gullicube;
 use cube_core::{Axis, CubeSize, Move};
 use cube_wasm::NativeReductionControl;
 use std::ffi::{c_char, c_void, CStr};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 use tauri::{ipc::Channel, State};
@@ -22,9 +23,57 @@ struct RcubeMove {
 
 type CancellationCheck = unsafe extern "C" fn(*mut c_void) -> bool;
 type ProgressObserver = unsafe extern "C" fn(*mut c_void, f64);
+type MoveChunkObserver = unsafe extern "C" fn(*mut c_void, *const RcubeMove, usize) -> bool;
 
 struct SolveProgressContext<'a> {
     report: &'a (dyn Fn(f64) + Send + Sync),
+}
+
+struct MoveStreamContext {
+    channel: Channel<serde_json::Value>,
+    size: usize,
+}
+
+unsafe extern "C" fn rcube_report_move_chunk(
+    context: *mut c_void,
+    moves: *const RcubeMove,
+    count: usize,
+) -> bool {
+    let Some(context) = (unsafe { context.cast::<MoveStreamContext>().as_ref() }) else {
+        return false;
+    };
+    if count == 0 {
+        return context
+            .channel
+            .send(serde_json::json!({ "ready": true }))
+            .is_ok();
+    }
+    if moves.is_null() {
+        return false;
+    }
+    let moves = unsafe { std::slice::from_raw_parts(moves, count) };
+    let mut packed = Vec::with_capacity(count);
+    for &movement in moves {
+        let Ok(converted) = rcube_move_to_core(movement, context.size) else {
+            return false;
+        };
+        let axis = match converted.axis {
+            Axis::X => 0u32,
+            Axis::Y => 1,
+            Axis::Z => 2,
+        };
+        let turns_code = match converted.turns.rem_euclid(4) {
+            1 => 3u32,
+            2 => 4,
+            3 => 1,
+            _ => continue,
+        };
+        packed.push(converted.layer_start as u32 | (axis << 16) | (turns_code << 18));
+    }
+    context
+        .channel
+        .send(serde_json::json!({"moves": packed}))
+        .is_ok()
 }
 
 unsafe extern "C" fn rcube_report_progress(context: *mut c_void, percent: f64) {
@@ -43,6 +92,9 @@ extern "C" {
         cancellation_context: *mut c_void,
         report_progress: Option<ProgressObserver>,
         progress_context: *mut c_void,
+        report_moves: Option<MoveChunkObserver>,
+        moves_context: *mut c_void,
+        fast_center_replay: bool,
         output_moves: *mut *mut RcubeMove,
         output_count: *mut usize,
         error: *mut c_char,
@@ -138,7 +190,7 @@ fn run_rcube(
     progress: Option<&ProgressFn>,
 ) -> EngineRun {
     let started = Instant::now();
-    let moves = rcube_moves(n, colors, control, progress);
+    let moves = rcube_moves(n, colors, control, progress, n > TEXTURE_RENDER_THRESHOLD);
     EngineRun {
         id: "rcube",
         name: "RCube",
@@ -371,6 +423,7 @@ fn rcube_moves(
     colors: &[u8],
     control: &NativeReductionControl,
     progress: Option<&ProgressFn>,
+    fast_center_replay: bool,
 ) -> Result<Vec<Move>, String> {
     if !(4..=MAX_NATIVE_CUBE_SIZE).contains(&n) || colors.len() != 6 * n * n {
         return Err("invalid cube size or sticker buffer".to_string());
@@ -400,6 +453,9 @@ fn rcube_moves(
             cancellation_context,
             progress_observer,
             progress_context_ptr,
+            None,
+            std::ptr::null_mut(),
+            fast_center_replay,
             &mut raw_moves,
             &mut raw_move_count,
             error.as_mut_ptr(),
@@ -435,6 +491,66 @@ fn rcube_moves(
         }
     }
     Ok(moves)
+}
+
+fn rcube_moves_stream(
+    n: usize,
+    colors: &[u8],
+    control: &NativeReductionControl,
+    progress: Option<&ProgressFn>,
+    channel: Channel<serde_json::Value>,
+) -> Result<usize, String> {
+    if !(4..=MAX_NATIVE_CUBE_SIZE).contains(&n) || colors.len() != 6 * n * n {
+        return Err("invalid cube size or sticker buffer".to_string());
+    }
+    let mut raw_moves = std::ptr::null_mut();
+    let mut raw_move_count = 0usize;
+    let mut error = [0 as c_char; 512];
+    let cancellation_context = (control as *const NativeReductionControl)
+        .cast_mut()
+        .cast::<c_void>();
+    let mut progress_context = progress.map(|report| SolveProgressContext { report });
+    let progress_observer = progress_context
+        .as_mut()
+        .map(|_| rcube_report_progress as ProgressObserver);
+    let progress_context_ptr = progress_context
+        .as_mut()
+        .map_or(std::ptr::null_mut(), |context| {
+            (context as *mut SolveProgressContext<'_>).cast::<c_void>()
+        });
+    let mut move_context = MoveStreamContext { channel, size: n };
+    let status = unsafe {
+        rcube_solve(
+            n as u32,
+            colors.as_ptr(),
+            colors.len(),
+            Some(rcube_is_cancelled),
+            cancellation_context,
+            progress_observer,
+            progress_context_ptr,
+            Some(rcube_report_move_chunk),
+            (&mut move_context as *mut MoveStreamContext).cast::<c_void>(),
+            n > TEXTURE_RENDER_THRESHOLD,
+            &mut raw_moves,
+            &mut raw_move_count,
+            error.as_mut_ptr(),
+            error.len(),
+        )
+    };
+    if status != 0 {
+        let message = unsafe { CStr::from_ptr(error.as_ptr()) }
+            .to_string_lossy()
+            .into_owned();
+        return Err(if message.is_empty() {
+            "RCube solve failed".to_string()
+        } else {
+            message
+        });
+    }
+    if !raw_moves.is_null() {
+        unsafe { rcube_free_moves(raw_moves) };
+    }
+    Ok(raw_move_count)
 }
 
 /// Pick the shortest successful run and encode it for the frontend. Single-engine
@@ -781,6 +897,84 @@ async fn solve_stickers(
 }
 
 #[tauri::command(rename_all = "camelCase")]
+async fn solve_stickers_stream(
+    on_progress: Channel<serde_json::Value>,
+    on_moves: Channel<serde_json::Value>,
+    state: State<'_, SolveState>,
+    request_token: String,
+    n: usize,
+    colors: Vec<u8>,
+) -> Result<tauri::ipc::Response, String> {
+    if request_token.len() < 16 || request_token.len() > 128 {
+        return Err("invalid solve request token".to_string());
+    }
+    if !(22..=MAX_NATIVE_CUBE_SIZE).contains(&n) || colors.len() != 6 * n * n {
+        return Err("invalid streamed cube size or sticker buffer".to_string());
+    }
+    let control = cube_wasm::native_reduction_control(n);
+    state.begin(request_token.clone(), control.clone())?;
+    let worker_control = control.clone();
+    let join_result = tauri::async_runtime::spawn_blocking(move || {
+        let started = Instant::now();
+        let ready_sent = AtomicBool::new(false);
+        let progress = move |percent: f64| {
+            // Fast-center progress is scaled to 0–20%. The bridge reports 20%
+            // at RCube's fast-center-ready sentinel, before deferred replay.
+            if percent >= 20.0 {
+                ready_sent.store(true, Ordering::Relaxed);
+            }
+            // Repeat the ready flag on post-handoff updates. The frontend can
+            // recover the handoff from any progress event if the first marker
+            // races with channel setup or a webview refresh.
+            let ready = ready_sent.load(Ordering::Relaxed);
+            let display_percent = if ready { 100.0 } else { percent };
+            let payload = if ready {
+                serde_json::json!({ "percent": display_percent, "ready": true })
+            } else {
+                serde_json::json!({ "percent": display_percent })
+            };
+            if let Err(error) = on_progress.send(payload) {
+                eprintln!("failed to send solve progress: {error}");
+            }
+        };
+        let done_channel = on_moves.clone();
+        let move_count = rcube_moves_stream(
+            n,
+            &colors,
+            &worker_control,
+            Some(&progress),
+            on_moves,
+        )?;
+        let elapsed_ms = started.elapsed().as_millis();
+        done_channel
+            .send(serde_json::json!({ "done": true, "moveCount": move_count, "elapsedMs": elapsed_ms }))
+            .map_err(|error| format!("failed to finish streamed solution: {error}"))?;
+        let result = serde_json::json!({
+            "found": true,
+            "solvedByRcube": true,
+            "compactMoves": true,
+            "winner": "rcube",
+            "moveCount": move_count,
+            "elapsedMs": elapsed_ms,
+            "moves": [],
+            "notation": [],
+            "lanes": [{"id":"rcube", "pct":100, "moveCount":move_count,
+                       "label":"RCube center and edge reduction", "solved":true}]
+        })
+        .to_string();
+        let mut bytes = Vec::with_capacity(result.len() + 1);
+        bytes.push(0);
+        bytes.extend_from_slice(result.as_bytes());
+        Ok::<_, String>(bytes)
+    })
+    .await;
+    state.finish(&request_token)?;
+    join_result
+        .map_err(|error| format!("native solver task failed: {error}"))?
+        .map(tauri::ipc::Response::new)
+}
+
+#[tauri::command(rename_all = "camelCase")]
 async fn scramble_rcube(n: usize, seed: i32) -> Result<String, String> {
     if !(4..=MAX_NATIVE_CUBE_SIZE).contains(&n) {
         return Err("invalid cube size".to_string());
@@ -807,6 +1001,7 @@ pub fn run() {
         .manage(SolveState::default())
         .invoke_handler(tauri::generate_handler![
             solve_stickers,
+            solve_stickers_stream,
             scramble_rcube,
             available_solvers,
             cancel_solve

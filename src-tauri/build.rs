@@ -90,6 +90,9 @@ fn build_rcube() {
     build
         .cpp(true)
         .std("c++17")
+        // RCube's per-sticker and sparse permutation loops need native optimization
+        // even when the surrounding Tauri application is built in debug mode.
+        .opt_level(3)
         .include("rcube")
         .file("rcube/Cube.cpp")
         .file("rcube/CubeViewer.cpp")

@@ -798,6 +798,13 @@ class Component extends DCLogic {
   // so millions of moves never become individual JS objects.
   textureReplayMoveAt(i) {
     const list = this._textureReplayMoves;
+    if (list && list.streamed) {
+      const chunkSize = 16384;
+      const chunk = list.chunks[Math.floor(i / chunkSize)];
+      if (!chunk) return undefined;
+      const v = chunk[i % chunkSize];
+      return { axis: (v >> 16) & 3, layer: v & 0xFFFF, turns: ((v >> 18) & 7) - 2 };
+    }
     if (Array.isArray(list)) return list[i];
     if (i >= list.length) return undefined;
     const v = list[i];
@@ -806,6 +813,7 @@ class Component extends DCLogic {
 
   textureReplayTurnTotal() {
     const list = this._textureReplayMoves;
+    if (list && list.streamed) return list.count;
     let total = 0;
     for (let i = 0, len = list.length; i < len; i++) {
       const turns = Array.isArray(list) ? list[i].turns : ((list[i] >> 18) & 7) - 2;
@@ -821,8 +829,10 @@ class Component extends DCLogic {
     this.texProg = Math.min(1, this.texProg + dt / dur);
     const solving = this.phase === 'solving';
     if (solving && this._textureReplayMoves) {
+      const stream = this._textureReplayMoves.streamed ? this._textureReplayMoves : null;
+      if (stream) this.totalMoves = stream.count;
       const estimated = Math.max(1, this.totalMoves);
-      const target = Math.min(estimated, Math.floor(this.texProg * estimated));
+      const target = stream ? stream.count : Math.min(estimated, Math.floor(this.texProg * estimated));
       const started = performance.now();
       const initialMovesDone = this.movesDone;
       while (this.movesDone < target && performance.now() - started < 5) {
@@ -840,34 +850,47 @@ class Component extends DCLogic {
         this.movesDone++;
         this._textureReplayIndex++;
       }
-      const frac = this.totalMoves ? this.movesDone / this.totalMoves : 1;
+      const frac = stream && !stream.complete
+        ? Math.min(0.99, this.movesDone / Math.max(1, stream.count + 1))
+        : (this.totalMoves ? this.movesDone / this.totalMoves : 1);
       // Redraw on a time budget, not a handful of progress buckets: huge cubes
       // otherwise sit still for seconds and then jump. The throttle scales with
       // the measured draw cost so drawing never starves the move budget.
       const nowMs = performance.now();
-      const finished = this.movesDone >= this.totalMoves;
+      const finished = this.movesDone >= this.totalMoves && (!stream || stream.complete);
       if (this.movesDone !== initialMovesDone &&
           (finished || nowMs - (this._textureLastDraw || 0) >= Math.max(33, 3 * (this._textureDrawCost || 0)))) {
         this.updateTextureIncremental();
         this._textureLastDraw = performance.now();
         this._textureDrawCost = this._textureLastDraw - nowMs;
       }
-      this.setSolvedPct(frac);
+      // Streamed RCube is already marked as the winner. Keep the solve ring at
+      // 100%; streamed replay progress is shown by the received/replayed counts.
+      if (!stream) this.setSolvedPct(frac);
       this.ui.count.textContent = `${this.movesDone.toLocaleString()} / ${this.totalMoves.toLocaleString()}`;
       this.ui.move.style.display = 'none';
       const winnerIsGullicube = this.realWinner === 'gullicube';
       const verifiedLane = this.lanes[winnerIsGullicube ? 'beam' : 'det'];
       if (verifiedLane) {
-        verifiedLane.fill.style.width = '100%';
-        verifiedLane.pct.textContent = '100%';
-        verifiedLane.pct.style.color = '#1BA64B';
-        verifiedLane.stat.textContent = `${isTrustedResult(this) ? 'unverified' : 'verified'} · replay ${this.movesDone.toLocaleString()} / ${this.totalMoves.toLocaleString()}${this._replayElapsedLabel ? ' · elapsed ' + this._replayElapsedLabel : ''}`;
-        verifiedLane.star.style.display = 'inline';
+        if (stream && !stream.complete) {
+          verifiedLane.stat.textContent = `RCube winner · replay ${this.movesDone.toLocaleString()} / ${stream.count.toLocaleString()} exact moves received`;
+        } else {
+          verifiedLane.fill.style.width = '100%';
+          verifiedLane.pct.textContent = '100%';
+          verifiedLane.pct.style.color = '#1BA64B';
+          verifiedLane.stat.textContent = `${isTrustedResult(this) ? 'unverified' : 'verified'} · replay ${this.movesDone.toLocaleString()} / ${this.totalMoves.toLocaleString()}${this._replayElapsedLabel ? ' · elapsed ' + this._replayElapsedLabel : ''}`;
+          verifiedLane.star.style.display = 'inline';
+        }
       }
-      this.ui.status.textContent = isTrustedResult(this)
+      this.ui.status.textContent = stream && !stream.complete
+        ? (stream.ready
+          ? 'RCube is the winner — exact replay moves are being reconstructed'
+          : 'RCube is preparing the replayable center result')
+        : isTrustedResult(this)
         ? 'Replaying ' + (winnerIsGullicube ? 'Gullicube' : 'RCube') + ' solution (replay check skipped)'
         : 'Replaying verified ' + (winnerIsGullicube ? 'Gullicube' : 'RCube') + ' solution';
-      if (this._textureReplayIndex >= this._textureReplayMoves.length &&
+      const replayLength = stream ? stream.count : this._textureReplayMoves.length;
+      if ((!stream || stream.complete) && this._textureReplayIndex >= replayLength &&
           this.movesDone >= this.totalMoves) this.onPhaseComplete();
       return;
     }
