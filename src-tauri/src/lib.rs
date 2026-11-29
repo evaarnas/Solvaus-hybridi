@@ -1090,8 +1090,10 @@ mod tests {
             packed_count > 0,
             "RCube should return its actual solution path"
         );
-        for packed in result[9..9 + packed_count * 4].chunks_exact(4) {
-            let value = u32::from_le_bytes(packed.try_into().unwrap());
+        let (packed_moves, remainder) = result[9..9 + packed_count * 4].as_chunks::<4>();
+        assert!(remainder.is_empty());
+        for packed in packed_moves {
+            let value = u32::from_le_bytes(*packed);
             let axis = ((value >> 16) & 3) as u8;
             let layer = (value & 0xFFFF) as usize;
             let turns = ((value >> 18) & 7) as i32 - 2;
