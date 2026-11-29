@@ -209,6 +209,14 @@ The egui Solver Lab is an experimental second frontend with its own controls, lo
 
 ## Developer notes
 
+To enable the repository's pre-commit checks in this clone, run:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+The pre-commit hook runs `cargo fmt --all -- --check`.
+
 ### Canonical verification gate
 
 ```sh
