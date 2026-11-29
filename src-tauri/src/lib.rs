@@ -1086,7 +1086,10 @@ mod tests {
         assert_eq!(result[0], 1, "expected packed native move result");
 
         let packed_count = u32::from_le_bytes(result[5..9].try_into().unwrap()) as usize;
-        assert!(packed_count > 0, "RCube should return its actual solution path");
+        assert!(
+            packed_count > 0,
+            "RCube should return its actual solution path"
+        );
         for packed in result[9..9 + packed_count * 4].chunks_exact(4) {
             let value = u32::from_le_bytes(packed.try_into().unwrap());
             let axis = ((value >> 16) & 3) as u8;
@@ -1094,11 +1097,20 @@ mod tests {
             let turns = ((value >> 18) & 7) as i32 - 2;
             let amount = turns.rem_euclid(4);
             let dir = if amount == 3 { -1 } else { 1 };
-            for _ in 0..if amount == 2 { 2 } else if amount == 0 { 0 } else { 1 } {
+            for _ in 0..if amount == 2 {
+                2
+            } else if amount == 0 {
+                0
+            } else {
+                1
+            } {
                 lab.apply_design_move(axis, layer, dir);
             }
         }
-        assert!(lab.is_solved(), "RCube's returned solution path did not solve the 101x101 state");
+        assert!(
+            lab.is_solved(),
+            "RCube's returned solution path did not solve the 101x101 state"
+        );
     }
 
     #[test]
