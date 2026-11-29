@@ -1064,6 +1064,44 @@ mod tests {
     }
 
     #[test]
+    fn rcube_solution_replays_at_101() {
+        let n = 101;
+        let width = n / 2;
+        let mut lab = cube_wasm::CubeLab::new(n);
+        for (axis, start, dir) in [
+            (0, 0, 1),
+            (1, n - width, -1),
+            (2, 0, 1),
+            (0, n - width, -1),
+            (1, 0, 1),
+            (2, n - width, -1),
+        ] {
+            for layer in start..start + width {
+                lab.apply_design_move(axis, layer, dir);
+            }
+        }
+        let colors = lab.face_colors(n);
+        let control = NativeReductionControl::with_timeout(std::time::Duration::from_secs(30));
+        let result = solve_with_rcube(n, &colors, &control, None).unwrap();
+        assert_eq!(result[0], 1, "expected packed native move result");
+
+        let packed_count = u32::from_le_bytes(result[5..9].try_into().unwrap()) as usize;
+        assert!(packed_count > 0, "RCube should return its actual solution path");
+        for packed in result[9..9 + packed_count * 4].chunks_exact(4) {
+            let value = u32::from_le_bytes(packed.try_into().unwrap());
+            let axis = ((value >> 16) & 3) as u8;
+            let layer = (value & 0xFFFF) as usize;
+            let turns = ((value >> 18) & 7) as i32 - 2;
+            let amount = turns.rem_euclid(4);
+            let dir = if amount == 3 { -1 } else { 1 };
+            for _ in 0..if amount == 2 { 2 } else if amount == 0 { 0 } else { 1 } {
+                lab.apply_design_move(axis, layer, dir);
+            }
+        }
+        assert!(lab.is_solved(), "RCube's returned solution path did not solve the 101x101 state");
+    }
+
+    #[test]
     fn stale_completion_cannot_clear_or_cancel_new_request() {
         let state = SolveState::default();
         let old = cube_wasm::native_reduction_control(4);
