@@ -952,6 +952,7 @@ async fn solve_stickers(
         .map(tauri::ipc::Response::new)
 }
 
+#[allow(clippy::too_many_arguments)]
 #[tauri::command(rename_all = "camelCase")]
 async fn solve_stickers_stream(
     on_progress: Channel<serde_json::Value>,
@@ -1017,10 +1018,10 @@ async fn solve_stickers_stream(
         let progress = move |percent: f64| {
             // Fast-center progress is scaled to 0–20%. The bridge reports 20%
             // at RCube's fast-center-ready sentinel, before deferred replay.
-            if percent >= 20.0 {
-                if !ready_sent.swap(true, Ordering::Relaxed) {
-                    gullicube_progress_control.cancel();
-                }
+            if percent >= 20.0
+                && !ready_sent.swap(true, Ordering::Relaxed)
+            {
+                gullicube_progress_control.cancel();
             }
             // Repeat the ready flag on post-handoff updates. The frontend can
             // recover the handoff from any progress event if the first marker
