@@ -61,9 +61,9 @@ static void recordMove(void* rawContext, byte face, uint depth, int turns)
 		if (context->fastReadyAt != ProfileClock::time_point{}) return;
 		context->fastReadyAt = ProfileClock::now();
 		context->fastReadyElapsedMs = elapsedMs(context->solveStartedAt);
-		reportProgress(context, 100.0);
 		context->progressOffset = 20.0;
 		context->progressScale = 0.8;
+		reportProgress(context, 100.0);
 		if (context->reportMoves != nullptr &&
 			!context->reportMoves(context->movesContext, nullptr, 0))
 		{
@@ -107,6 +107,11 @@ static void reportProgress(void* rawContext, double percent)
 	auto* context = static_cast<SolveContext*>(rawContext);
 	if (context->reportProgress != nullptr)
 	{
+		if (context->fastReadyAt != ProfileClock::time_point{})
+		{
+			context->reportProgress(context->progressContext, 100.0);
+			return;
+		}
 		context->reportProgress(
 			context->progressContext,
 			context->progressOffset + context->progressScale * percent);
