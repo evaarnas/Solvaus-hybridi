@@ -484,6 +484,7 @@ def main() -> int:
         "var replaying = self.busy && self.phase === 'solving' && (!self._solvePending || streamingReplay);",
         "self._replayHeartbeat = setInterval(function(){ refreshReplayActivity(self); }, 500);",
         "updateReplayActivity(this);",
+        "self._postprocessingScrollTriggered",
         "clearInterval(this._replayHeartbeat);",
         "data-native-solve-progress",
         "data-sol-time",

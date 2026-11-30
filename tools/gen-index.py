@@ -686,6 +686,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       self._solveStartedAt = performance.now();
       self._nativeSolveProgress = null;
       self._handoffElapsedMs = null;
+      self._postprocessingScrollTriggered = false;
       self._streamRcubeProgress = 0;
       self._laneSolveProgress = null;
       self._laneSolveElapsedMs = {};
@@ -798,6 +799,10 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
     function startStreamedTextureReplay(self, stream){
       if (stream.started || !stream.ready) return;
       stream.started = true;
+      if (!self._postprocessingScrollTriggered){
+        self._postprocessingScrollTriggered = true;
+        if (self.scrollToTopOnAndroid) self.scrollToTopOnAndroid();
+      }
       self._textureReplayMoves = stream;
       self._textureReplayIndex = 0;
       self._textureReplayTurnsLeft = 0;
@@ -1190,7 +1195,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       self.phase = 'solving'; self.busy = true;
       if (self.showSolution) self.showSolution();
       if (self.ui && self.ui.status) self.ui.status.textContent = engineName(res.winner) + ' reports solved in ' + elapsedLabel(elapsedMs) + ' — replaying solution';
-      if (self.scrollToTopOnAndroid) self.scrollToTopOnAndroid();
+      if (!self._streamTextureSolve && self.scrollToTopOnAndroid) self.scrollToTopOnAndroid();
       if (self.ui && self.ui.count) self.ui.count.style.display = 'inline-block';
       if (self.syncControls) self.syncControls();
     }
