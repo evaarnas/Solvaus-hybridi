@@ -41,6 +41,7 @@ struct SolveContext {
 	std::size_t chunkCount = 0;
 	double progressOffset = 0.0;
 	double progressScale = 1.0;
+	double lastReportedProgress = 0.0;
 	ProfileClock::time_point solveStartedAt{};
 	ProfileClock::time_point fastReadyAt{};
 	double fastReadyElapsedMs = 0.0;
@@ -61,8 +62,8 @@ static void recordMove(void* rawContext, byte face, uint depth, int turns)
 		if (context->fastReadyAt != ProfileClock::time_point{}) return;
 		context->fastReadyAt = ProfileClock::now();
 		context->fastReadyElapsedMs = elapsedMs(context->solveStartedAt);
-		context->progressOffset = 20.0;
-		context->progressScale = 0.8;
+		context->progressOffset = 0.0;
+		context->progressScale = 1.0;
 		reportProgress(context, 100.0);
 		if (context->reportMoves != nullptr &&
 			!context->reportMoves(context->movesContext, nullptr, 0))
@@ -109,12 +110,16 @@ static void reportProgress(void* rawContext, double percent)
 	{
 		if (context->fastReadyAt != ProfileClock::time_point{})
 		{
+			context->lastReportedProgress = 100.0;
 			context->reportProgress(context->progressContext, 100.0);
 			return;
 		}
-		context->reportProgress(
-			context->progressContext,
-			context->progressOffset + context->progressScale * percent);
+		const double scaledProgress =
+			context->progressOffset + context->progressScale * percent;
+		const double monotonicProgress =
+			std::max(context->lastReportedProgress, scaledProgress);
+		context->lastReportedProgress = monotonicProgress;
+		context->reportProgress(context->progressContext, monotonicProgress);
 	}
 }
 
@@ -205,7 +210,6 @@ extern "C" int rcube_solve(
 		cube.SetCancellationObserver(isCancelled, cancellationContext);
 		if (useFastCenterReplay)
 		{
-			context.progressScale = 0.2;
 			cube.SetFastCenterReplay(true);
 		}
 		cube.SetProgressObserver(reportProgress, &context);

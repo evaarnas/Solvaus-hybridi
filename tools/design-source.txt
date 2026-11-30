@@ -864,8 +864,13 @@ class Component extends DCLogic {
         this._textureLastDraw = performance.now();
         this._textureDrawCost = this._textureLastDraw - nowMs;
       }
-      if (stream) this.setReplayPct(frac);
-      else this.setSolvedPct(frac);
+      if (stream) {
+        if (stream.complete) {
+          this.setReplayPct(this.totalMoves ? this.movesDone / this.totalMoves : 1);
+        } else {
+          this.setReplayPct(0);
+        }
+      } else this.setSolvedPct(frac);
       this.ui.count.textContent = `${this.movesDone.toLocaleString()} / ${this.totalMoves.toLocaleString()}`;
       this.ui.move.style.display = 'none';
       const winnerIsGullicube = this.realWinner === 'gullicube';
@@ -922,6 +927,7 @@ class Component extends DCLogic {
 
   solveTexture() {
     this.phase = 'solving'; this.busy = true; this.texProg = 0; this._textureDrawBucket = -1;
+    this._streamReplayPct = 0;
     this.totalMoves = this._textureReplayMoves
       ? this.textureReplayTurnTotal()
       : Number(this.realMoveCount) || Math.round(0.35 * this.N * this.N);

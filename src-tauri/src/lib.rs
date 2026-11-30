@@ -984,6 +984,7 @@ async fn solve_stickers_stream(
         let started = Instant::now();
         let ready_sent = AtomicBool::new(false);
         let ready_elapsed_ms = Mutex::new(None::<u128>);
+        let last_stream_progress = Arc::new(Mutex::new(0.0f64));
         let gullicube_control = worker_control.child();
         let gullicube_progress_control = gullicube_control.clone();
         let gullicube_thread_control = gullicube_control.clone();
@@ -999,7 +1000,7 @@ async fn solve_stickers_stream(
                         *shared = percent;
                     }
                     let _ = gullicube_progress_channel.send(serde_json::json!({
-                        "percent": percent,
+                        "percent": 0.0,
                         "rcube": 0.0,
                         "gullicube": percent
                     }));
@@ -1016,9 +1017,10 @@ async fn solve_stickers_stream(
             None
         };
         let progress = move |percent: f64| {
-            // Fast-center progress is scaled to 0–20%. The bridge reports 20%
-            // at RCube's fast-center-ready sentinel, before deferred replay.
-            if percent >= 20.0
+            // The replay handoff is the first 100% report. Raw center progress
+            // can legitimately pass through values around 20%, so it must not
+            // be used as a readiness marker.
+            if percent >= 99.5
                 && !ready_sent.swap(true, Ordering::Relaxed)
             {
                 gullicube_progress_control.cancel();
@@ -1027,7 +1029,16 @@ async fn solve_stickers_stream(
             // recover the handoff from any progress event if the first marker
             // races with channel setup or a webview refresh.
             let ready = ready_sent.load(Ordering::Relaxed);
-            let display_percent = if ready { 100.0 } else { percent };
+            let display_percent = if ready {
+                100.0
+            } else {
+                let monotonic = percent.clamp(0.0, 99.5);
+                let mut last = last_stream_progress
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner());
+                *last = (*last).max(monotonic);
+                *last
+            };
             let payload = if ready {
                 let elapsed_ms = {
                     let mut stored = ready_elapsed_ms

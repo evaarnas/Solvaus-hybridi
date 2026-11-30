@@ -496,6 +496,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       if (!self._solvePending) return;
       var elapsed = performance.now() - (self._solveStartedAt || performance.now());
       self._solveElapsedMs = elapsed;
+      var streamedReady = !!(self._streamTextureSolve && self._textureMoveStream && self._textureMoveStream.ready);
       var pickedSolver = self._streamTextureSolve ? selectedNativeSolver(self) : self._solveDispatch === 'native' ? currentSolver(self) : '';
       var engine = self._solveDispatch === 'native' ?
                      (pickedSolver === 'gullicube' ? 'Gullicube' : pickedSolver === 'competition' || pickedSolver === 'competition_fastest' ? 'RCube + Gullicube' : 'RCube') :
@@ -605,12 +606,33 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       if (!self._solvePending || (self._solveDispatch !== 'native' && self._solveDispatch !== 'worker') ||
           self._solveRequestToken !== requestToken || !payload ||
           !Number.isFinite(payload.percent)) return;
-      self._nativeSolveProgress = Math.max(0, Math.min(100, Math.round(payload.percent * 10) / 10));
+      if (!self._streamRcubeProgress) self._streamRcubeProgress = 0;
+      if (self._textureMoveStream && self._textureMoveStream.ready){
+        self._nativeSolveProgress = 100;
+        self._streamRcubeProgress = 100;
+        if (!self._laneSolveProgress) self._laneSolveProgress = {};
+        self._laneSolveProgress.det = 100;
+        return refreshSolveActivity(self);
+      }
+      var reportedProgress;
+      if (self._textureMoveStream && Number.isFinite(payload.rcube)){
+        reportedProgress = payload.rcube;
+        if (reportedProgress <= 0 && self._streamRcubeProgress > 0) return;
+      } else {
+        reportedProgress = payload.percent;
+      }
+      reportedProgress = Math.max(0, Math.min(100, Math.round(reportedProgress * 10) / 10));
+      self._streamRcubeProgress = self._textureMoveStream
+        ? Math.max(self._streamRcubeProgress, reportedProgress)
+        : reportedProgress;
+      self._nativeSolveProgress = Number.isFinite(self._nativeSolveProgress)
+        ? Math.max(self._nativeSolveProgress, self._streamRcubeProgress)
+        : reportedProgress;
       if (!self._laneSolveProgress) self._laneSolveProgress = {};
       if (Number.isFinite(payload.rcube)) {
         var rcubeProgress = Math.max(0, Math.min(100, Math.round(payload.rcube * 10) / 10));
-        self._laneSolveProgress.det = self._laneSolveProgress.det >= 100
-          ? 100
+        self._laneSolveProgress.det = Number.isFinite(self._laneSolveProgress.det)
+          ? Math.max(self._laneSolveProgress.det, rcubeProgress)
           : rcubeProgress;
       } else {
         self._laneSolveProgress.det = self._nativeSolveProgress;
@@ -655,6 +677,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
     function startSolveActivity(self){
       self._solveStartedAt = performance.now();
       self._nativeSolveProgress = null;
+      self._streamRcubeProgress = 0;
       self._laneSolveProgress = null;
       self._laneSolveElapsedMs = {};
       self._stoppedLaneStates = {};
