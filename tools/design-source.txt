@@ -308,13 +308,21 @@ class Component extends DCLogic {
     if (!document.documentElement.classList.contains('android')) return;
     window.scrollTo({ top: 0, behavior: 'instant' });
     if (this.root) this.root.scrollTo({ top: 0, behavior: 'instant' });
+    document.documentElement.scrollTop = 0;
+    if (document.body) document.body.scrollTop = 0;
+    requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      if (this.root) this.root.scrollTo({ top: 0, behavior: 'instant' });
+      document.documentElement.scrollTop = 0;
+      if (document.body) document.body.scrollTop = 0;
+    });
   }
 
   scrollToSolverLanesOnAndroid() {
     if (!document.documentElement.classList.contains('android') || !this.root) return;
     const lane = Array.from(this.root.querySelectorAll('[data-lane]'))
       .find((el) => el.getClientRects().length > 0);
-    if (lane) lane.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (lane) lane.scrollIntoView({ behavior: 'instant', block: 'start' });
   }
 
   renderVals() {

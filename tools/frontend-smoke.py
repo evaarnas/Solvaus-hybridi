@@ -485,6 +485,8 @@ def main() -> int:
         "self._replayHeartbeat = setInterval(function(){ refreshReplayActivity(self); }, 500);",
         "updateReplayActivity(this);",
         "self._postprocessingScrollTriggered",
+        "document.documentElement.scrollTop = 0",
+        "lane.scrollIntoView({ behavior: 'instant', block: 'start' })",
         "clearInterval(this._replayHeartbeat);",
         "data-native-solve-progress",
         "data-sol-time",
