@@ -488,9 +488,9 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         if (shortTime.value < 60) return shortTime.text;
       }
       var minutes = Math.floor(totalSeconds / 60);
-      var remaining = formatSeconds(totalSeconds - minutes * 60);
-      if (remaining.value >= 60){ minutes++; remaining = formatSeconds(0); }
-      return minutes + 'm ' + remaining.text;
+      var remainingSeconds = Math.round(totalSeconds - minutes * 60);
+      if (remainingSeconds >= 60){ minutes++; remainingSeconds = 0; }
+      return minutes + 'm ' + remainingSeconds + 's';
     }
     function refreshSolveActivity(self){
       if (!self._solvePending) return;

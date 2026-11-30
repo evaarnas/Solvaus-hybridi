@@ -495,6 +495,7 @@ def main() -> int:
         "updateNativeSolveProgress",
         "estimateName + ' estimated solve progress '",
         "laneName + ' estimate · ' + estimatedProgress + '% · elapsed ' + elapsedLabel(laneElapsed)",
+        "var remainingSeconds = Math.round(totalSeconds - minutes * 60)",
         "var SOLVE_MAX_N = nativeCore() ? 1001 : 21",
         "function hasNativeReduction(self){ return !!nativeCore() && (self.n||0) >= 4 && (self.n||0) <= SOLVE_MAX_N; }",
         "core.invoke('scramble_rcube'",
