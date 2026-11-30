@@ -448,7 +448,10 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         origShowSolution();
       }
       var time = this.root.querySelector('[data-sol-time]');
-      if (time) time.textContent = this._solveElapsedMs > 0 ? elapsedLabel(this._solveElapsedMs) : '';
+      var solutionElapsed = this._handoffElapsedMs != null
+        ? this._handoffElapsedMs
+        : this._solveElapsedMs;
+      if (time) time.textContent = solutionElapsed > 0 ? elapsedLabel(solutionElapsed) : '';
     };
     var origCopyPath = inst.copyPath ? inst.copyPath.bind(inst) : null;
     if (origCopyPath) inst.copyPath = function(){
@@ -606,6 +609,11 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       if (!self._solvePending || (self._solveDispatch !== 'native' && self._solveDispatch !== 'worker') ||
           self._solveRequestToken !== requestToken || !payload ||
           !Number.isFinite(payload.percent)) return;
+      if (Number.isFinite(payload.handoffElapsedMs)){
+        self._handoffElapsedMs = Math.max(0, payload.handoffElapsedMs);
+        var solutionTime = self.root.querySelector('[data-sol-time]');
+        if (solutionTime) solutionTime.textContent = elapsedLabel(self._handoffElapsedMs);
+      }
       if (!self._streamRcubeProgress) self._streamRcubeProgress = 0;
       if (self._textureMoveStream && self._textureMoveStream.ready){
         self._nativeSolveProgress = 100;
@@ -677,6 +685,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
     function startSolveActivity(self){
       self._solveStartedAt = performance.now();
       self._nativeSolveProgress = null;
+      self._handoffElapsedMs = null;
       self._streamRcubeProgress = 0;
       self._laneSolveProgress = null;
       self._laneSolveElapsedMs = {};
@@ -936,6 +945,8 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       // Clear the previous solve's data; the verified result repopulates it.
       this.realNotation = null; this.realMoveCount = null;
       this._solveElapsedMs = 0;
+      this._handoffElapsedMs = null;
+      if (this.ui && this.ui.solCount) this.ui.solCount.textContent = '—';
       if (this.ui && this.ui.solTime) this.ui.solTime.textContent = '';
       // Real solve for every supported size. _solvePending (not busy) blocks
       // re-entry without letting the animation loop finish an empty queue.

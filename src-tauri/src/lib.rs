@@ -1056,7 +1056,8 @@ async fn solve_stickers_stream(
                     "percent": display_percent,
                     "rcube": 100.0,
                     "gullicube": gullicube_percent,
-                    "ready": true
+                    "ready": true,
+                    "handoffElapsedMs": elapsed_ms
                 });
                 if run_gullicube_in_competition {
                     payload["stopped"] = serde_json::json!({
