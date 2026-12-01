@@ -1800,6 +1800,28 @@ class Component extends DCLogic {
       // Use the face-turn (HTM) count, not the half-turn-expanded animation list
       // length, so the lane agrees with the proof box and the README.
       var moves = (this.realMoveCount != null) ? this.realMoveCount : (this.lastSolution||[]).length;
+      if (isNativeWinner(this.realWinner) && this.mode !== 'texture'){
+        var laneKey = winnerKey;
+        var lane = this.root.querySelector('[data-lane="'+laneKey+'"]');
+        if (lane){
+          var fill = lane.querySelector('[data-fill]');
+          var pct = lane.querySelector('[data-pct2]');
+          var stat = lane.querySelector('[data-stat]');
+          var star = lane.querySelector('[data-star]');
+          var elapsed = this._replayElapsedLabel;
+          if (!elapsed && this._replayStartedAt != null){
+            elapsed = elapsedLabel(performance.now() - this._replayStartedAt);
+          }
+          var verificationLabel = isTrustedResult(this) ? 'unverified' : 'verified';
+          var replayDone = this.movesDone || this.totalMoves || 0;
+          var replayTotal = this.totalMoves || replayDone;
+          if (fill) fill.style.width = '100%';
+          if (pct){ pct.textContent = '100%'; pct.style.color = '#1BA64B'; }
+          if (stat) stat.textContent = verificationLabel+' · replay '+replayDone.toLocaleString()+' / '+replayTotal.toLocaleString()+(elapsed?' · elapsed '+elapsed:'');
+          if (star) star.style.display = 'inline';
+        }
+        return;
+      }
       lanesUpdate(this, this.realLanes || [], winnerKey, moves);
     };
 
@@ -2083,6 +2105,20 @@ class Component extends DCLogic {
         if (stat) stat.textContent = self._streamTextureSolve && self._textureMoveStream && !self._textureMoveStream.complete
           ? 'postprocessing · replay ' + (self.movesDone||0).toLocaleString() + ' / ' + (self.totalMoves||0).toLocaleString()
           : (isTrustedResult(self)?'unverified':'verified')+' · replay '+(self.movesDone||0).toLocaleString()+' / '+(self.totalMoves||0).toLocaleString()+' · elapsed '+self._replayElapsedLabel;
+      } else {
+        var laneKey = self.realWinner === 'gullicube' ? 'beam' : 'det';
+        var lane = self.root.querySelector('[data-lane="'+laneKey+'"]');
+        if (lane){
+          var fill = lane.querySelector('[data-fill]');
+          var pct = lane.querySelector('[data-pct2]');
+          var stat = lane.querySelector('[data-stat]');
+          var replayDone = self.movesDone || 0;
+          var replayTotal = self.totalMoves || replayDone;
+          var replayPct = replayTotal ? Math.max(0, Math.min(100, Math.round(replayDone * 100 / replayTotal))) : 0;
+          if (fill) fill.style.width = replayPct+'%';
+          if (pct){ pct.textContent = replayPct+'%'; pct.style.color = replayPct >= 100 ? '#1BA64B' : ''; }
+          if (stat) stat.textContent = (isTrustedResult(self)?'unverified':'verified')+' · replay '+replayDone.toLocaleString()+' / '+replayTotal.toLocaleString()+' · elapsed '+self._replayElapsedLabel;
+        }
       }
     }
     function updateReplayActivity(self){

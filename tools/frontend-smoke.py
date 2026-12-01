@@ -491,6 +491,8 @@ def main() -> int:
         "clearInterval(this._replayHeartbeat);",
         "data-native-solve-progress",
         "data-sol-time",
+        "verificationLabel+' · replay '+replayDone",
+        "var replayPct = replayTotal",
         "handoffElapsedMs",
         "var solutionElapsed = this._handoffElapsedMs != null",
         "if (self.showSolution) self.showSolution();",
