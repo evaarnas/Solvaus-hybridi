@@ -194,7 +194,7 @@ for(let n=2;n<=21;n++) {{
 def check_texture_render_scaling(module: str) -> None:
     """Ensure large cubes use a display sample and frequent bounded redraws."""
     display_match = re.search(
-        r"const d = (?P<expression>Math\.min\(N, maxTextureSize, 512\));",
+        r"const d = (?P<expression>Math\.min\(N, maxTextureSize, MAX_TEXTURE_DIMENSION\));",
         module,
     )
     texture_size_match = re.search(
@@ -211,6 +211,7 @@ def check_texture_render_scaling(module: str) -> None:
     require(texture_size_match is not None, "high-resolution sticker texture sizing missing")
     require(match is not None, "large-cube texture redraw budget missing")
     script = f"""
+const MAX_TEXTURE_DIMENSION=512;
 const snapshotCount=function() {{{match.group('body')}}};
 const expected=new Map([[48,120],[128,24],[512,24]]);
 let previous=Infinity;
@@ -500,12 +501,12 @@ def main() -> int:
         "estimateName + ' estimated solve progress '",
         "laneName + ' estimate · ' + estimatedProgress + '% · elapsed ' + elapsedLabel(laneElapsed)",
         "var remainingSeconds = Math.round(totalSeconds - minutes * 60)",
-        "var SOLVE_MAX_N = nativeCore() ? 1001 : 21",
+        "var SOLVE_MAX_N = nativeCore() ? MAX_NATIVE_CUBE_SIZE : CUBIE_RENDER_MAX",
         "function hasNativeReduction(self){ return !!nativeCore() && (self.n||0) >= 4 && (self.n||0) <= SOLVE_MAX_N; }",
         "core.invoke('scramble_rcube'",
         "Scrambled with RCube — ready to solve",
         "self.CUBIE_MAX=SOLVE_MAX_N;",
-        "self.RENDER_CUBIE_MAX=Math.min(SOLVE_MAX_N,21);",
+        "self.RENDER_CUBIE_MAX=Math.min(SOLVE_MAX_N,CUBIE_RENDER_MAX);",
         "this.mode = N <= (this.RENDER_CUBIE_MAX || this.CUBIE_MAX || 11) ? 'cubie' : 'texture';",
         "slider.max=String(SOLVE_MAX_N)",
         "data-n-input",
@@ -538,13 +539,21 @@ def main() -> int:
         "trusted:compactTextureMoveList",
         "if(!compactNativeTextureResult&&!rebuildFromScrambleHistory(self)){",
         "'Replaying verified ' + (winnerIsGullicube ? 'Gullicube' : 'RCube') + ' solution'",
-        "this.n <= 21 && !isTrustedResult(this) && !this.lab.is_solved()",
+        "this.n <= CUBIE_RENDER_MAX && !isTrustedResult(this) && !this.lab.is_solved()",
         "Verified replay failed — cube state mismatch",
         "this.renderTextureFromLab();",
         "self.lab.reset();",
         "this._textureDrawBucket = drawBucket;",
         "Math.floor(this.texProg * this.textureSnapshotCount())",
-        "const d = Math.min(N, maxTextureSize, 512);",
+        "const d = Math.min(N, maxTextureSize, MAX_TEXTURE_DIMENSION);",
+        "const target = Math.min(estimated, Math.floor(this.texProg * estimated));",
+        "const CUBIE_RENDER_MAX = 21",
+        "const MAX_NATIVE_CUBE_SIZE = 1001",
+        "const FULL_SPEED_TEXTURE_SIZE = 100",
+        "const MAX_TEXTURE_DIMENSION = 512",
+        "const ANIMATION_TARGET_FRAMES = 840",
+        "const n = Math.max(CUBIE_RENDER_MAX + 1, this.N || CUBIE_RENDER_MAX + 1);",
+        "const sizeRamp = n >= FULL_SPEED_TEXTURE_SIZE",
         "scr: new Uint8Array(d * d)",
         "const pixels = face.image.data, palette = face.palette;",
         "parseCustomAlgorithm",

@@ -148,7 +148,7 @@ html.android [data-size-note]{font-size:12px!important}
             <input data-nslider aria-label="Cube size" type="range" min="2" max="21" step="1" onChange="{{ onNSlider }}" style="flex:1;accent-color:#161514;height:4px;cursor:pointer;">
             <span data-nval style="font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:500;color:#161514;min-width:64px;text-align:right;">3×3</span>
           </div>
-          <div data-size-note style="font-size:11px;color:#66635C;margin-top:9px;line-height:1.45;">Only supported sizes are available. The browser supports 2×2 through 21×21; large solves may take up to 10 minutes.</div>
+          <div data-size-note style="font-size:11px;color:#66635C;margin-top:9px;line-height:1.45;">Only supported sizes are available. The browser supports 2×2 through the desktop cubie-render limit; large solves may take up to 10 minutes.</div>
 
           <div style="height:1px;background:#F1EFEA;margin:16px 0;"></div>
 
@@ -301,6 +301,11 @@ html.android [data-size-note]{font-size:12px!important}
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:&quot;100%&quot;,&quot;height&quot;:&quot;100%&quot;},&quot;autoSpin&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;},&quot;accent&quot;:{&quot;editor&quot;:&quot;color&quot;,&quot;default&quot;:&quot;#161514&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;palette&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;Classic&quot;,&quot;Vivid&quot;,&quot;Pastel&quot;],&quot;default&quot;:&quot;Classic&quot;,&quot;tsType&quot;:&quot;string&quot;}}">
+const CUBIE_RENDER_MAX = 21;
+const MAX_NATIVE_CUBE_SIZE = 1001;
+const FULL_SPEED_TEXTURE_SIZE = 100;
+const MAX_TEXTURE_DIMENSION = 512;
+const ANIMATION_TARGET_FRAMES = 840;
 class Component extends DCLogic {
   state = {};
 
@@ -354,8 +359,8 @@ class Component extends DCLogic {
   componentDidMount() {
     // config
     this.n = 3;
-    this.CUBIE_MAX = 21;
-    this.RENDER_CUBIE_MAX = 21;
+    this.CUBIE_MAX = CUBIE_RENDER_MAX;
+    this.RENDER_CUBIE_MAX = CUBIE_RENDER_MAX;
     this.scrambleDepth = 20;
     this.speedDur = 0.52;
     this.view = 'studio';
@@ -630,7 +635,7 @@ class Component extends DCLogic {
     const total = 2.5;
     const maxTextureSize = this.renderer && this.renderer.capabilities
       ? this.renderer.capabilities.maxTextureSize : 512;
-    const d = Math.min(N, maxTextureSize, 512);
+    const d = Math.min(N, maxTextureSize, MAX_TEXTURE_DIMENSION);
     // Keep enough texels per sticker for the grid to remain legible at N=101;
     // larger faces use the direct-pixel path and need less texture detail.
     const texelsPerSticker = d <= 128 ? 10 : 4;
@@ -833,14 +838,18 @@ class Component extends DCLogic {
 
   advanceTexture(dt) {
     const speedK = 0.52 / this.speedDur;
-    const dur = (this.phase === 'scrambling' ? 1.3 : 2.8) / speedK;
+    const n = Math.max(CUBIE_RENDER_MAX + 1, this.N || CUBIE_RENDER_MAX + 1);
+    const sizeRamp = n >= FULL_SPEED_TEXTURE_SIZE
+      ? 1
+      : 5 - 4 * ((n - (CUBIE_RENDER_MAX + 1)) / (FULL_SPEED_TEXTURE_SIZE - (CUBIE_RENDER_MAX + 1)));
+    const dur = (this.phase === 'scrambling' ? 1.3 : 2.8 * sizeRamp) / speedK;
     this.texProg = Math.min(1, this.texProg + dt / dur);
     const solving = this.phase === 'solving';
     if (solving && this._textureReplayMoves) {
       const stream = this._textureReplayMoves.streamed ? this._textureReplayMoves : null;
       if (stream) this.totalMoves = stream.count;
       const estimated = Math.max(1, this.totalMoves);
-      const target = stream ? stream.count : Math.min(estimated, Math.floor(this.texProg * estimated));
+      const target = Math.min(estimated, Math.floor(this.texProg * estimated));
       const started = performance.now();
       const initialMovesDone = this.movesDone;
       while (this.movesDone < target && performance.now() - started < 5) {
@@ -1120,7 +1129,7 @@ class Component extends DCLogic {
       this.setSolvedPct(this.mode === 'texture' ? 0 : 0.04);
       this.ui.count.style.display = 'none';
     } else if (this.phase === 'solving') {
-      if (this._textureReplayMoves && this.lab && this.n <= 21 && !isTrustedResult(this) && !this.lab.is_solved()) {
+      if (this._textureReplayMoves && this.lab && this.n <= CUBIE_RENDER_MAX && !isTrustedResult(this) && !this.lab.is_solved()) {
         this.phase = 'idle'; this.busy = false;
         this.ui.status.textContent = 'Verified replay failed — cube state mismatch';
         this.ui.count.style.display = 'none';
@@ -1284,7 +1293,7 @@ class Component extends DCLogic {
     const nv = this.q('[data-nval]'); if (nv) nv.textContent = `${this.n}×${this.n}`;
     const copy = this.q('[data-copy]');
     if (copy) {
-      const notationUnavailable = this.n > 21;
+      const notationUnavailable = this.n > CUBIE_RENDER_MAX;
       copy.hidden = notationUnavailable;
       copy.style.display = notationUnavailable ? 'none' : 'flex';
     }
@@ -1334,17 +1343,17 @@ class Component extends DCLogic {
         if (a.t >= a.dur) {
           this.finalizeMove(); this.movesDone++;
           // Batch very long (reduction) solutions: advance extra moves instantly this frame
-          // so the whole replay stays ~14 s (≈840 frames) instead of one-move-per-frame — a
+          // so the whole replay stays ~14 s (≈ANIMATION_TARGET_FRAMES frames) instead of one-move-per-frame — a
           // 24k-move solve would otherwise take ~7 min even after the per-move speed-up, and
           // an 8×8 (~3.8k) ~50 s. Short 3×3 solves keep one move per frame (extra = 0).
-          let extra = Math.ceil(this.totalMoves / 840) - 1;
+          let extra = Math.ceil(this.totalMoves / ANIMATION_TARGET_FRAMES) - 1;
           while (extra-- > 0 && this.queue.length) { this.applyInstant(this.queue.shift()); this.movesDone++; }
           this.updateHUD();
         }
         else this.updateHUD();
       } else if (this.queue.length) {
         if (this.n > 5) {
-          const batchSize = Math.min(24, Math.max(8, Math.ceil(this.totalMoves / 840)));
+          const batchSize = Math.min(24, Math.max(8, Math.ceil(this.totalMoves / ANIMATION_TARGET_FRAMES)));
           let batch = batchSize;
           while (batch-- > 0 && this.queue.length) {
             this.applyInstant(this.queue.shift());

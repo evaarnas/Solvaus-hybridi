@@ -897,7 +897,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         updateNativeSolveProgress(self, requestToken, payload);
       };
       var streamedSolver = selectedNativeSolver(self);
-      if (self.mode === 'texture' && self.n > 21 &&
+      if (self.mode === 'texture' && self.n > CUBIE_RENDER_MAX &&
           (streamedSolver === 'rcube' || streamedSolver === 'competition_fastest')){
         var stream = { streamed:true, chunks:[], count:0, length:0, ready:false, complete:false, started:false };
         self._textureMoveStream = stream;
@@ -1345,8 +1345,8 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
     // SOLVE_MAX_DEPTH bounds the exact 2x2 search. Kociemba handles arbitrary 3x3
     // scrambles; larger cubes scale to 20 turns per layer, matching the tested
     // deterministic-reduction scramble range.
-    // Native RCube supports cubes through 1001x1001; browser WASM through 21x21.
-    var SOLVE_MAX_N = nativeCore() ? 1001 : 21, SOLVE_MAX_DEPTH = 9,
+    // Native RCube supports cubes through 1001x1001; browser WASM through CUBIE_RENDER_MAX.
+    var SOLVE_MAX_N = nativeCore() ? MAX_NATIVE_CUBE_SIZE : CUBIE_RENDER_MAX, SOLVE_MAX_DEPTH = 9,
         SOLVE_3X3_DEPTH = 200, SCRAMBLE_TURNS_PER_LAYER = 20;
     function scrambleDepthLimit(n){
       return n === 2 ? SOLVE_MAX_DEPTH : n === 3 ? SOLVE_3X3_DEPTH : n * SCRAMBLE_TURNS_PER_LAYER;
@@ -1468,7 +1468,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
     }
     function configureSupportedSizes(self){
       self.CUBIE_MAX=SOLVE_MAX_N;
-      self.RENDER_CUBIE_MAX=Math.min(SOLVE_MAX_N,21);
+      self.RENDER_CUBIE_MAX=Math.min(SOLVE_MAX_N,CUBIE_RENDER_MAX);
       self.sliderToN=function(value){ return Math.max(2,Math.min(SOLVE_MAX_N,Math.round(Number(value)||2))); };
       self.nToSlider=function(value){ return Math.max(2,Math.min(SOLVE_MAX_N,Math.round(Number(value)||2))); };
       var note=self.root.querySelector('[data-size-note]');

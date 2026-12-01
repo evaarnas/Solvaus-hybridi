@@ -49,7 +49,7 @@ struct SolveContext {
 };
 
 static std::mutex scrambleMutex;
-static constexpr std::uint32_t MaxCubeSize = 1001;
+static constexpr std::uint32_t MaxNativeCubeSize = 1001;
 
 static void recordMove(void* rawContext, byte face, uint depth, int turns)
 {
@@ -155,7 +155,7 @@ extern "C" int rcube_solve(
 	*outputMoves = nullptr;
 	*outputCount = 0;
 
-	if (size < 4 || size > MaxCubeSize || colors == nullptr ||
+	if (size < 4 || size > MaxNativeCubeSize || colors == nullptr ||
 		colorCount != static_cast<std::size_t>(6) * size * size)
 	{
 		setError(error, errorCapacity, "RCube supports a complete 4x4 through 1001x1001 sticker state");
@@ -318,7 +318,7 @@ extern "C" int rcube_scramble(
 	*outputMoves = nullptr;
 	*outputCount = 0;
 
-	if (size < 4 || size > MaxCubeSize)
+	if (size < 4 || size > MaxNativeCubeSize)
 	{
 		setError(error, errorCapacity, "RCube supports scrambling 4x4 through 1001x1001");
 		return 1;

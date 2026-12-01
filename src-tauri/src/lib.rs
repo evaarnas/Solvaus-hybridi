@@ -967,7 +967,9 @@ async fn solve_stickers_stream(
     if request_token.len() < 16 || request_token.len() > 128 {
         return Err("invalid solve request token".to_string());
     }
-    if !(22..=MAX_NATIVE_CUBE_SIZE).contains(&n) || colors.len() != 6 * n * n {
+    if !((TEXTURE_RENDER_THRESHOLD + 1)..=MAX_NATIVE_CUBE_SIZE).contains(&n)
+        || colors.len() != 6 * n * n
+    {
         return Err("invalid streamed cube size or sticker buffer".to_string());
     }
     let control = cube_wasm::native_reduction_control(n);
