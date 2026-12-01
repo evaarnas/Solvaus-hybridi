@@ -646,7 +646,6 @@ class Component extends DCLogic {
     const total = 2.5;
     const maxTextureSize = this.renderer && this.renderer.capabilities
       ? this.renderer.capabilities.maxTextureSize : 512;
-    alert('maxTextureSize: ' + maxTextureSize);
     const d = Math.min(N, maxTextureSize);
     // Keep enough texels per sticker for the grid to remain legible at N=101;
     // larger faces use the direct-pixel path and need less texture detail.
