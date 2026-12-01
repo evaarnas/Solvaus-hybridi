@@ -194,7 +194,7 @@ for(let n=2;n<=21;n++) {{
 def check_texture_render_scaling(module: str) -> None:
     """Ensure large cubes use a display sample and frequent bounded redraws."""
     display_match = re.search(
-        r"const d = (?P<expression>Math\.min\(N, maxTextureSize, MAX_TEXTURE_DIMENSION\));",
+        r"const d = (?P<expression>Math\.min\(N, maxTextureSize\));",
         module,
     )
     texture_size_match = re.search(
@@ -211,7 +211,6 @@ def check_texture_render_scaling(module: str) -> None:
     require(texture_size_match is not None, "high-resolution sticker texture sizing missing")
     require(match is not None, "large-cube texture redraw budget missing")
     script = f"""
-const MAX_TEXTURE_DIMENSION=512;
 const snapshotCount=function() {{{match.group('body')}}};
 const expected=new Map([[48,120],[128,24],[512,24]]);
 let previous=Infinity;
@@ -233,7 +232,7 @@ for(const [d,maxTextureSize,expectedSize] of [[101,4096,1024],[48,4096,512],[512
   if(textureSize(d,maxTextureSize)!==expectedSize)
     throw new Error(`wrong sticker texture size for ${{d}}x${{d}}: ${{textureSize(d,maxTextureSize)}}`);
 }}
-for(const [n,maxTextureSize,expectedDim] of [[48,4096,48],[512,4096,512],[1001,4096,512],[1001,256,256]]) {{
+for(const [n,maxTextureSize,expectedDim] of [[48,4096,48],[512,4096,512],[1001,4096,1001],[1001,256,256]]) {{
   if(displayDimension(n,maxTextureSize)!==expectedDim)
     throw new Error(`wrong display sample for ${{n}}x${{n}} at texture limit ${{maxTextureSize}}`);
 }}
@@ -547,12 +546,11 @@ def main() -> int:
         "self.lab.reset();",
         "this._textureDrawBucket = drawBucket;",
         "Math.floor(this.texProg * this.textureSnapshotCount())",
-        "const d = Math.min(N, maxTextureSize, MAX_TEXTURE_DIMENSION);",
+        "const d = Math.min(N, maxTextureSize);",
         "const target = Math.min(estimated, Math.floor(this.texProg * estimated));",
         "const CUBIE_RENDER_MAX = 21",
         "const MAX_NATIVE_CUBE_SIZE = 1001",
         "const FULL_SPEED_TEXTURE_SIZE = 100",
-        "const MAX_TEXTURE_DIMENSION = 512",
         "const ANIMATION_TARGET_FRAMES = 840",
         "const n = Math.max(CUBIE_RENDER_MAX + 1, this.N || CUBIE_RENDER_MAX + 1);",
         "const sizeRamp = n >= FULL_SPEED_TEXTURE_SIZE",
