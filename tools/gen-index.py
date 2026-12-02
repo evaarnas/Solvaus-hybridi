@@ -669,7 +669,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       }
       if (Number.isFinite(payload.gullicube)) {
         self._laneSolveProgress.beam = Math.max(0, Math.min(100, Math.round(payload.gullicube * 10) / 10));
-      } else {
+      } else if (selectedNativeSolver(self) === 'gullicube') {
         self._laneSolveProgress.beam = self._nativeSolveProgress;
       }
       if (!self._laneSolveElapsedMs) self._laneSolveElapsedMs = {};
@@ -710,6 +710,8 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       self._handoffElapsedMs = null;
       self._postprocessingScrollTriggered = false;
       self._streamRcubeProgress = 0;
+      self._textureMoveStream = null;
+      self._streamTextureSolve = null;
       self._laneSolveProgress = null;
       self._laneSolveElapsedMs = {};
       self._stoppedLaneStates = {};
@@ -1667,13 +1669,27 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         });
         sel.value = 'competition';
         wrap.appendChild(sel); sel._wrap = wrap;
-        sel.addEventListener('change', function(){ if (self.resetLanes && !self.busy && !self._solvePending) self.resetLanes(); applyEngineLabels(self); });
+        sel.addEventListener('change', function(){
+          if (!self.busy && !self._solvePending){
+            self._textureMoveStream = null;
+            self._streamTextureSolve = null;
+            self.resetLanes();
+          }
+          applyEngineLabels(self);
+        });
         var choice=document.createElement('div'); choice.setAttribute('data-competition-choice','');
         choice.style.cssText='display:none;align-items:center;gap:14px;margin-top:9px;';
         [['shortest','Shortest'],['fastest','Fastest']].forEach(function(option,index){
           var label=document.createElement('label'); label.style.cssText='display:flex;align-items:center;gap:5px;cursor:pointer;';
           var radio=document.createElement('input'); radio.type='radio'; radio.name='competition-mode'; radio.value=option[0]; radio.setAttribute('data-competition-mode',''); radio.checked=index===0;
-          radio.addEventListener('change',function(){ if(self.resetLanes&&!self.busy&&!self._solvePending)self.resetLanes(); applyEngineLabels(self); });
+          radio.addEventListener('change',function(){
+            if(!self.busy&&!self._solvePending){
+              self._textureMoveStream = null;
+              self._streamTextureSolve = null;
+              self.resetLanes();
+            }
+            applyEngineLabels(self);
+          });
           label.appendChild(radio); label.appendChild(document.createTextNode(option[1])); choice.appendChild(label);
         });
         wrap.appendChild(choice);

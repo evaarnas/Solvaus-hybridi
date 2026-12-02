@@ -530,6 +530,7 @@ def main() -> int:
         "Math.max(self._laneSolveProgress.det, rcubeProgress)",
         "stream.complete) {\n          this.setReplayPct",
         'if (self._textureMoveStream && self._textureMoveStream.ready)',
+        "else if (selectedNativeSolver(self) === 'gullicube')",
         "if (reportedProgress <= 0 && self._streamRcubeProgress > 0)",
         "if (reportedProgress <= 0 && self._streamRcubeProgress > 0)",
         "(pickedSolver === 'competition' || pickedSolver === 'competition_fastest')",
