@@ -109,7 +109,12 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         }
         if(fill) fill.style.width = p+'%';
         if(pct){ pct.textContent = p+'%'; pct.style.color = (L.solved||isWin)?'#1BA64B':''; }
-        if (stat) stat.textContent = isWin ? (engineName(L.id)+' solved · '+Number(moves).toLocaleString()+' moves'+((lanes||[]).length>1&&L.label?' — '+laneLabel.replace(/^[^:]*: /,''):'')) : (L.stopped?laneLabel:(L.solved?laneLabel:(L.label||'searching…')));
+        if (stat) stat.textContent = isWin
+          ? (engineName(L.id)+' solved · '+Number(moves).toLocaleString()+' moves'+
+             (Number.isFinite(Number(L.elapsedMs)) && Number(L.elapsedMs) > 0
+               ? ' · elapsed '+elapsedLabel(Number(L.elapsedMs))
+               : '') )
+          : (L.stopped?laneLabel:(L.solved?laneLabel:(L.label||'searching…')));
         if (L.stopped) el.setAttribute('aria-valuetext', laneLabel);
         if(star) star.style.display = isWin ? 'inline' : 'none';
       });
@@ -434,16 +439,16 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
           var pct = lane.querySelector('[data-pct2]');
           var stat = lane.querySelector('[data-stat]');
           var star = lane.querySelector('[data-star]');
-          var elapsed = this._replayElapsedLabel;
-          if (!elapsed && this._replayStartedAt != null){
-            elapsed = elapsedLabel(performance.now() - this._replayStartedAt);
-          }
           var verificationLabel = isTrustedResult(this) ? 'unverified' : 'verified';
           var replayDone = this.movesDone || this.totalMoves || 0;
           var replayTotal = this.totalMoves || replayDone;
+          var winnerResult = (this.realLanes || []).find(function(lane){ return lane.id === this.realWinner; });
+          var solveElapsed = winnerResult && Number.isFinite(Number(winnerResult.elapsedMs)) && Number(winnerResult.elapsedMs) > 0
+            ? elapsedLabel(Number(winnerResult.elapsedMs))
+            : '';
           if (fill) fill.style.width = '100%';
           if (pct){ pct.textContent = '100%'; pct.style.color = '#1BA64B'; }
-          if (stat) stat.textContent = verificationLabel+' · replay '+replayDone.toLocaleString()+' / '+replayTotal.toLocaleString()+(elapsed?' · elapsed '+elapsed:'');
+          if (stat) stat.textContent = verificationLabel+' · replay '+replayDone.toLocaleString()+' / '+replayTotal.toLocaleString()+(solveElapsed?' · elapsed '+solveElapsed:'');
           if (star) star.style.display = 'inline';
         }
         return;
@@ -745,7 +750,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
           var replayPct = replayTotal ? Math.max(0, Math.min(100, Math.round(replayDone * 100 / replayTotal))) : 0;
           if (fill) fill.style.width = replayPct+'%';
           if (pct){ pct.textContent = replayPct+'%'; pct.style.color = replayPct >= 100 ? '#1BA64B' : ''; }
-          if (stat) stat.textContent = (isTrustedResult(self)?'unverified':'verified')+' · replay '+replayDone.toLocaleString()+' / '+replayTotal.toLocaleString()+' · elapsed '+self._replayElapsedLabel;
+          if (stat) stat.textContent = (isTrustedResult(self)?'unverified':'verified')+' · replay '+replayDone.toLocaleString()+' / '+replayTotal.toLocaleString();
         }
       }
     }
@@ -1206,8 +1211,9 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
           var winnerResult = self.realLanes.find(function(lane){ return lane.id === res.winner; });
           if (winnerFill) winnerFill.style.width = '100%';
           if (winnerPct){ winnerPct.textContent = '100%'; winnerPct.style.color = '#1BA64B'; }
-          if (winnerStat) winnerStat.textContent = engineName(res.winner)+' solved · '+Number(res.moveCount).toLocaleString()+' moves'+
-            (self.realLanes.length > 1 && winnerResult && winnerResult.label ? ' — '+winnerResult.label.replace(/^[^:]*: /,'') : '');
+          // Do not stamp a replay-time intermediate here. lanesUpdate() uses
+          // the per-engine elapsedMs and finishLanes() preserves live replay
+          // counts until the animation actually completes.
           if (winnerStar) winnerStar.style.display = 'inline';
         }
       }

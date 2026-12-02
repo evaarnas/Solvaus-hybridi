@@ -609,6 +609,7 @@ fn encode_runs(n: usize, runs: Vec<EngineRun>) -> Result<Vec<u8>, String> {
                 "id": run.id,
                 "pct": 100,
                 "moveCount": moves.len(),
+                "elapsedMs": run.elapsed_ms,
                 "label": format!(
                     "{}: {} moves in {:.1}s{}",
                     run.name,
@@ -620,6 +621,7 @@ fn encode_runs(n: usize, runs: Vec<EngineRun>) -> Result<Vec<u8>, String> {
             }),
             Ok(moves) => serde_json::json!({
                 "id": run.id, "pct": 100, "moveCount": moves.len(),
+                "elapsedMs": run.elapsed_ms,
                 "label": run.label, "solved": true
             }),
             Err(error) => {
