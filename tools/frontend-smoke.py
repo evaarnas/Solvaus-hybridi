@@ -506,6 +506,7 @@ def main() -> int:
         "var SOLVE_MAX_N = nativeCore() ? MAX_NATIVE_CUBE_SIZE : CUBIE_RENDER_MAX",
         "function hasNativeReduction(self){ return !!nativeCore() && (self.n||0) >= 4 && (self.n||0) <= SOLVE_MAX_N; }",
         "core.invoke('scramble_rcube'",
+        "sel.value = 'rcube'",
         "Scrambled with RCube — ready to solve",
         "self.CUBIE_MAX=SOLVE_MAX_N;",
         "self.RENDER_CUBIE_MAX=Math.min(SOLVE_MAX_N,CUBIE_RENDER_MAX);",

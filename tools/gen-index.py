@@ -1680,7 +1680,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         [['rcube','RCube'],['gullicube','Gullicube'],['competition','Competition']].forEach(function(o){
           var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; sel.appendChild(op);
         });
-        sel.value = 'competition';
+        sel.value = 'rcube';
         wrap.appendChild(sel); sel._wrap = wrap;
         sel.addEventListener('change', function(){
           if (!self.busy && !self._solvePending){
@@ -1718,7 +1718,18 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         solveBtn.parentNode.insertBefore(wrap, solveBtn);
         var tc = nativeCore();
         if (tc && tc.invoke) tc.invoke('available_solvers').then(function(a){
-          if (a && !a.gullicube) Array.prototype.forEach.call(sel.options, function(op){ if (op.value !== 'rcube') { op.disabled = true; op.textContent += ' (not installed)'; } });
+          if (a && a.gullicube){
+            sel.value = 'competition';
+          } else {
+            Array.prototype.forEach.call(sel.options, function(op){
+              if (op.value !== 'rcube'){
+                op.disabled = true;
+                if (op.textContent.indexOf('(not installed)') < 0) op.textContent += ' (not installed)';
+              }
+            });
+            sel.value = 'rcube';
+          }
+          applyEngineLabels(self);
         }).catch(function(){});
       }
       var sd2 = self.root.querySelector('[data-scramble]');
