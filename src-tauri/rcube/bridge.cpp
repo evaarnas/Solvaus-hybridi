@@ -142,6 +142,7 @@ extern "C" int rcube_solve(
 	MoveChunkObserver moveChunkObserver,
 	void* moveChunkContext,
 		bool useFastCenterReplay,
+	double* handoffElapsedMs,
 	RcubeMove** outputMoves,
 	std::size_t* outputCount,
 	char* error,
@@ -154,6 +155,7 @@ extern "C" int rcube_solve(
 	}
 	*outputMoves = nullptr;
 	*outputCount = 0;
+	if (handoffElapsedMs != nullptr) *handoffElapsedMs = 0.0;
 
 	if (size < 4 || size > MaxNativeCubeSize || colors == nullptr ||
 		colorCount != static_cast<std::size_t>(6) * size * size)
@@ -219,6 +221,8 @@ extern "C" int rcube_solve(
 		const double solveMs = elapsedMs(solveStarted);
 		cube.SetMoveObserver(nullptr, nullptr);
 		cube.SetProgressObserver(nullptr, nullptr);
+		if (handoffElapsedMs != nullptr)
+			*handoffElapsedMs = context.fastReadyElapsedMs;
 
 		if (!cube.IsCubeSolved())
 		{
