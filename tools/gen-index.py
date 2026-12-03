@@ -490,7 +490,9 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       var winnerResult = (this.realLanes || []).find(function(lane){ return lane.id === this.realWinner; });
       var solutionElapsed = winnerResult && Number.isFinite(Number(winnerResult.elapsedMs)) && Number(winnerResult.elapsedMs) > 0
         ? Number(winnerResult.elapsedMs)
-        : this._solveElapsedMs;
+        : (Number.isFinite(Number(this._resultElapsedMs)) && Number(this._resultElapsedMs) > 0
+          ? Number(this._resultElapsedMs)
+          : this._solveElapsedMs);
       if (time) time.textContent = solutionElapsed > 0 ? elapsedLabel(solutionElapsed) : '';
     };
     var origCopyPath = inst.copyPath ? inst.copyPath.bind(inst) : null;
@@ -1020,6 +1022,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       // Clear the previous solve's data; the verified result repopulates it.
       this.realNotation = null; this.realMoveCount = null;
       this._solveElapsedMs = 0;
+      this._resultElapsedMs = 0;
       this._handoffElapsedMs = null;
       if (this.ui && this.ui.solCount) this.ui.solCount.textContent = '—';
       if (this.ui && this.ui.solTime) this.ui.solTime.textContent = '';
@@ -1139,8 +1142,8 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
     function onSolveResult(self, data){
       if (!self._solvePending || !data || data.jobId !== self._solveJobId) return;
       clearTimeout(self._workerLoadTimer);
-      stopSolveActivity(self);
       var elapsedMs = self._solveElapsedMs || 0;
+      stopSolveActivity(self);
       self._solvePending = false;
       self._solveRequestToken = null;
       self._solveDispatch = null;
@@ -1224,11 +1227,21 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         trusted:compactTextureMoveList,
         moveCount:res.moveCount, winner:res.winner
       };
+      self._resultElapsedMs = Number(res.elapsedMs) > 0
+        ? Number(res.elapsedMs)
+        : (elapsedMs > 0 ? elapsedMs : 0);
       if (isNativeWinner(res.winner) && res.lanes &&
           (res.lanes.length > 1 || res.lanes.some(function(lane){ return lane.stopped; }))){
         lanesUpdate(self, res.lanes, KEYS[res.winner] || 'det', res.moveCount);
       }
       self.realWinner = res.winner; self.realLanes = res.lanes || [];
+      var winnerResult = self.realLanes.find(function(lane){ return lane.id === res.winner; });
+      var solutionElapsedMs = winnerResult && Number.isFinite(Number(winnerResult.elapsedMs)) && Number(winnerResult.elapsedMs) > 0
+        ? Number(winnerResult.elapsedMs)
+        : (Number(res.elapsedMs) > 0 ? Number(res.elapsedMs) : elapsedMs);
+      self._resultElapsedMs = solutionElapsedMs;
+      var solutionTime = self.root.querySelector('[data-sol-time]');
+      if (solutionTime) solutionTime.textContent = solutionElapsedMs > 0 ? elapsedLabel(solutionElapsedMs) : '';
       if (isNativeWinner(res.winner)){
         var winnerKey = KEYS[res.winner] || 'det';
         var winnerLane = self.root.querySelector('[data-lane="'+winnerKey+'"]');

@@ -492,6 +492,7 @@ def main() -> int:
         "data-sol-time",
         "verificationLabel+' · replay '+replayDone",
         "var winnerResult = (this.realLanes || []).find",
+        "_resultElapsedMs",
         "var replayPct = replayTotal",
         "handoffElapsedMs",
         "if (self.showSolution) self.showSolution();",
