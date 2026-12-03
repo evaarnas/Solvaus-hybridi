@@ -93,6 +93,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         const el = self.root.querySelector('[data-lane="'+k+'"]'); if(!el) return;
         const st = el.querySelector('[data-star]'); if(st) st.style.display='none';
       });
+      if (!self._frozenLaneElapsedMs) self._frozenLaneElapsedMs = {};
       (lanes||[]).forEach(L=>{
         const k = KEYS[L.id]; if(!k) return;
         const el = self.root.querySelector('[data-lane="'+k+'"]'); if(!el) return;
@@ -109,12 +110,27 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         }
         if(fill) fill.style.width = p+'%';
         if(pct){ pct.textContent = p+'%'; pct.style.color = (L.solved||isWin)?'#1BA64B':''; }
+        if (!isWin && L.solved && Number.isFinite(Number(L.elapsedMs)) && Number(L.elapsedMs) > 0){
+          if (!Number.isFinite(Number(self._frozenLaneElapsedMs[k]))){
+            self._frozenLaneElapsedMs[k] = Number(L.elapsedMs);
+          }
+        }
+        var frozenElapsed = Number.isFinite(Number(self._frozenLaneElapsedMs[k]))
+          ? Number(self._frozenLaneElapsedMs[k])
+          : (Number.isFinite(Number(L.elapsedMs)) && Number(L.elapsedMs) > 0 ? Number(L.elapsedMs) : null);
         if (stat) stat.textContent = isWin
           ? (engineName(L.id)+' solved · '+Number(moves).toLocaleString()+' moves'+
              (Number.isFinite(Number(L.elapsedMs)) && Number(L.elapsedMs) > 0
                ? ' · elapsed '+elapsedLabel(Number(L.elapsedMs))
                : '') )
-          : (L.stopped?laneLabel:(L.solved?laneLabel:(L.label||'searching…')));
+          : (L.stopped
+              ? laneLabel
+              : (L.solved
+                  ? engineName(L.id)+' · '+Number(L.moveCount).toLocaleString()+' moves'+
+                    (Number.isFinite(frozenElapsed) && frozenElapsed > 0
+                      ? ' · elapsed '+elapsedLabel(frozenElapsed)+' — lost'
+                      : ' — lost')
+                  : (L.label||'searching…')));
         if (L.stopped) el.setAttribute('aria-valuetext', laneLabel);
         if(star) star.style.display = isWin ? 'inline' : 'none';
       });
@@ -442,13 +458,9 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
           var verificationLabel = isTrustedResult(this) ? 'unverified' : 'verified';
           var replayDone = this.movesDone || this.totalMoves || 0;
           var replayTotal = this.totalMoves || replayDone;
-          var winnerResult = (this.realLanes || []).find(function(lane){ return lane.id === this.realWinner; });
-          var solveElapsed = winnerResult && Number.isFinite(Number(winnerResult.elapsedMs)) && Number(winnerResult.elapsedMs) > 0
-            ? elapsedLabel(Number(winnerResult.elapsedMs))
-            : '';
           if (fill) fill.style.width = '100%';
           if (pct){ pct.textContent = '100%'; pct.style.color = '#1BA64B'; }
-          if (stat) stat.textContent = verificationLabel+' · replay '+replayDone.toLocaleString()+' / '+replayTotal.toLocaleString()+(solveElapsed?' · elapsed '+solveElapsed:'');
+          if (stat) stat.textContent = verificationLabel+' · replay '+replayDone.toLocaleString()+' / '+replayTotal.toLocaleString();
           if (star) star.style.display = 'inline';
         }
         return;
@@ -475,8 +487,9 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         origShowSolution();
       }
       var time = this.root.querySelector('[data-sol-time]');
-      var solutionElapsed = this._handoffElapsedMs != null
-        ? this._handoffElapsedMs
+      var winnerResult = (this.realLanes || []).find(function(lane){ return lane.id === this.realWinner; });
+      var solutionElapsed = winnerResult && Number.isFinite(Number(winnerResult.elapsedMs)) && Number(winnerResult.elapsedMs) > 0
+        ? Number(winnerResult.elapsedMs)
         : this._solveElapsedMs;
       if (time) time.textContent = solutionElapsed > 0 ? elapsedLabel(solutionElapsed) : '';
     };
@@ -679,6 +692,16 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       }
       if (!self._laneSolveElapsedMs) self._laneSolveElapsedMs = {};
       var elapsed = performance.now() - (self._solveStartedAt || performance.now());
+      if (!self._frozenLaneElapsedMs) self._frozenLaneElapsedMs = {};
+      if (!Number.isFinite(Number(self._frozenLaneElapsedMs.det)) &&
+          ((payload.ready && Number.isFinite(payload.rcube)) ||
+           (Number.isFinite(payload.rcube) && payload.rcube >= 100))){
+        self._frozenLaneElapsedMs.det = elapsed;
+      }
+      if (!Number.isFinite(Number(self._frozenLaneElapsedMs.beam)) &&
+          Number.isFinite(payload.gullicube) && payload.gullicube >= 100){
+        self._frozenLaneElapsedMs.beam = elapsed;
+      }
       if (payload.stopped && typeof payload.stopped.id === 'string') {
         var stoppedLaneKey = KEYS[payload.stopped.id];
         var stoppedPercent = Number(payload.stopped.percent);
@@ -719,6 +742,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       self._streamTextureSolve = null;
       self._laneSolveProgress = null;
       self._laneSolveElapsedMs = {};
+      self._frozenLaneElapsedMs = {};
       self._stoppedLaneStates = {};
       clearInterval(self._solveHeartbeat);
       refreshSolveActivity(self);
@@ -778,7 +802,10 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       self._solveElapsedMs = self._solveStartedAt ? performance.now() - self._solveStartedAt : 0;
       if (!self._laneSolveElapsedMs) self._laneSolveElapsedMs = {};
       ['det','beam'].forEach(function(key){
-        if (!Number.isFinite(self._laneSolveElapsedMs[key])) self._laneSolveElapsedMs[key] = self._solveElapsedMs;
+        if (!Number.isFinite(self._laneSolveElapsedMs[key]) &&
+            self._frozenLaneElapsedMs && Number.isFinite(Number(self._frozenLaneElapsedMs[key]))){
+          self._laneSolveElapsedMs[key] = Number(self._frozenLaneElapsedMs[key]);
+        }
       });
       self._solveStatusKey = null;
       var badge=self.root.querySelector('[data-solve-elapsed]'); if (badge) badge.style.display='none';
