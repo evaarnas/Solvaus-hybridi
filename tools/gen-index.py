@@ -580,7 +580,9 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         var stat=lane.querySelector('[data-stat]'), fill=lane.querySelector('[data-fill]'), pct=lane.querySelector('[data-pct2]');
         if (streamedReady && laneKey === 'det'){
           lane.setAttribute('aria-valuenow','100'); lane.setAttribute('aria-valuetext','RCube winner; exact replay in progress');
-          if (stat) stat.textContent='RCube winner · replaying '+(self._textureMoveStream.count||0).toLocaleString()+' exact moves received';
+          if (stat && (!self._textureMoveStream.complete)){
+            stat.textContent='RCube winner · replaying '+(self._textureMoveStream.count||0).toLocaleString()+' exact moves received';
+          }
           if (pct){ pct.textContent='100%'; pct.style.color='#1BA64B'; }
           if (fill){ fill.style.width='100%'; fill.style.opacity='1'; fill.style.transform='none'; fill.style.transition='none'; }
           return;
@@ -635,7 +637,11 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       }
       if (self._textureMoveStream && self._textureMoveStream.ready &&
           self.ui && self.ui.status){
-        self.ui.status.textContent = 'RCube is the winner — exact replay moves are being reconstructed';
+        if (!self._textureMoveStream.complete){
+          self.ui.status.textContent = 'RCube is the winner — exact replay moves are being reconstructed';
+        } else {
+          self.ui.status.textContent = 'Solved ✓';
+        }
       }
     }
     // Lanes that show live progress: the selected native engine(s) only.
@@ -763,7 +769,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         var stat = self.root.querySelector('[data-lane="' + (self.realWinner === 'gullicube' ? 'beam' : 'det') + '"] [data-stat]');
         if (stat) stat.textContent = self._streamTextureSolve && self._textureMoveStream && !self._textureMoveStream.complete
           ? 'postprocessing · replay ' + (self.movesDone||0).toLocaleString() + ' / ' + (self.totalMoves||0).toLocaleString()
-          : (isTrustedResult(self)?'unverified':'verified')+' · replay '+(self.movesDone||0).toLocaleString()+' / '+(self.totalMoves||0).toLocaleString()+' · elapsed '+self._replayElapsedLabel;
+          : 'Solved · '+(isTrustedResult(self)?'unverified':'verified')+' · replay '+(self.movesDone||0).toLocaleString()+' / '+(self.totalMoves||0).toLocaleString();
       } else {
         var laneKey = self.realWinner === 'gullicube' ? 'beam' : 'det';
         var lane = self.root.querySelector('[data-lane="'+laneKey+'"]');

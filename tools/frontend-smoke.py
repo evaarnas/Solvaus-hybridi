@@ -460,7 +460,7 @@ def main() -> int:
         for attrs in parser.inputs
     ), "direct cube-size number field missing or inaccessible")
     require("data-phase-elapsed" not in html, "replay elapsed time must not be placed in the HUD")
-    require("verifiedLane.stat.textContent" in html and "this._replayElapsedLabel" in html, "texture replay lane status missing")
+    require("Solved · ${verificationLabel} · replay" in html, "texture replay lane status missing")
 
     require(any(role == "status" and attrs.get("aria-live") == "polite" for role, attrs in parser.roles), "live status missing")
     require(any(role == "progressbar" for role, _ in parser.roles), "solve progressbar semantics missing")
@@ -534,6 +534,7 @@ def main() -> int:
         "payload.ready && Number.isFinite(payload.rcube)",
         "stream.complete) {\n          this.setReplayPct",
         'if (self._textureMoveStream && self._textureMoveStream.ready)',
+        "Solved · '+(isTrustedResult(self)?'unverified':'verified')",
         "else if (selectedNativeSolver(self) === 'gullicube')",
         "if (reportedProgress <= 0 && self._streamRcubeProgress > 0)",
         "if (reportedProgress <= 0 && self._streamRcubeProgress > 0)",
