@@ -108,15 +108,12 @@ mod android {
 
     pub fn exe() -> Option<PathBuf> {
         let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
-        let mut dirs = maps
+        let lib = maps
             .lines()
             .filter_map(|line| line.split_whitespace().last())
-            .filter_map(|path| PathBuf::from(path).parent().map(Path::to_path_buf))
-            .collect::<Vec<_>>();
-        dirs.dedup();
-        dirs.into_iter()
-            .map(|dir| dir.join("libgullicube.so"))
-            .find(|exe| exe.is_file())
+            .find(|path| path.ends_with("/libcube_solver_lib.so"))?;
+        let exe = PathBuf::from(lib).with_file_name("libgullicube.so");
+        exe.is_file().then_some(exe)
     }
 
     /// Directory that holds `data/`; the solver finds its tables relative to its argv[0].
