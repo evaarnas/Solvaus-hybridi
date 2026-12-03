@@ -417,12 +417,6 @@ def main() -> int:
     parser = AuditParser()
     parser.feed(html)
 
-    cargo_config = ROOT / "src-tauri" / ".cargo" / "config.toml"
-    cargo_config_text = cargo_config.read_text(encoding="utf-8")
-    require("[env]" not in cargo_config_text, "Android CI Cargo config must not force cross-target environment paths")
-    require("[target.aarch64-linux-android]" not in cargo_config_text, "Android linker must come from the NDK/toolchain")
-    require(".cmd" not in cargo_config_text, "Android CI Cargo config must not force Windows .cmd compiler/linker names")
-
     require(ROOT_LICENSE.exists(), "the integrated RCube engine requires the GPL-3.0 project license")
     require(not WASM_LICENSE.exists(), "generated WASM package must not contain a stale license file")
     require(

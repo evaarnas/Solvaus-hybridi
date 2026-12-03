@@ -233,9 +233,7 @@ fn build_gullicube() {
     // matters for universal macOS builds, where the selected C++ driver must
     // support both architectures.
     let explicit_compiler = std::env::var("GULLICUBE_CXX").ok();
-    let gnu_like = if android {
-        None
-    } else if explicit_compiler.is_some() {
+    let gnu_like = if explicit_compiler.is_some() {
         None
     } else {
         cc::Build::new()
@@ -252,44 +250,6 @@ fn build_gullicube() {
                 Some(c) => vec![c],
                 None => Vec::new(),
             };
-            if android {
-                let host_tag = if cfg!(target_os = "windows") {
-                    "windows-x86_64"
-                } else if cfg!(target_os = "macos") {
-                    "darwin-x86_64"
-                } else {
-                    "linux-x86_64"
-                };
-                let arch_triple = match std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
-                    Ok("aarch64") => "aarch64-linux-android",
-                    Ok("arm") => "armv7a-linux-androideabi",
-                    Ok("x86_64") => "x86_64-linux-android",
-                    Ok("x86") => "i686-linux-android",
-                    _ => "",
-                };
-                if let Some(ndk) = ["ANDROID_NDK_HOME", "NDK_HOME", "ANDROID_NDK_ROOT"]
-                    .into_iter()
-                    .find_map(|key| std::env::var_os(key).map(PathBuf::from))
-                    .or_else(|| {
-                        std::env::var_os("ANDROID_HOME").and_then(|sdk| {
-                            let ndk_dir = Path::new(&sdk).join("ndk");
-                            std::fs::read_dir(ndk_dir)
-                                .ok()?
-                                .flatten()
-                                .filter(|entry| entry.path().is_dir())
-                                .map(|entry| entry.path())
-                                .max()
-                        })
-                    })
-                {
-                    let compiler = ndk
-                        .join("toolchains/llvm/prebuilt")
-                        .join(host_tag)
-                        .join("bin")
-                        .join(format!("{}24-clang++", arch_triple));
-                    candidates.push(compiler.to_string_lossy().into_owned());
-                }
-            }
             if cfg!(windows) {
                 for root in ["C:\\msys64", "C:\\mingw64", "C:\\msys2"] {
                     for sub in ["ucrt64", "mingw64", "clang64", ""] {
