@@ -95,7 +95,6 @@ extern "C" {
         report_moves: Option<MoveChunkObserver>,
         moves_context: *mut c_void,
         fast_center_replay: bool,
-        handoff_elapsed_ms: *mut f64,
         output_moves: *mut *mut RcubeMove,
         output_count: *mut usize,
         error: *mut c_char,
@@ -199,14 +198,13 @@ fn run_rcube(
     progress: Option<&ProgressFn>,
 ) -> EngineRun {
     let started = Instant::now();
-    let (moves, handoff_elapsed_ms) =
-        rcube_moves(n, colors, control, progress, n > TEXTURE_RENDER_THRESHOLD);
+    let moves = rcube_moves(n, colors, control, progress, n > TEXTURE_RENDER_THRESHOLD);
     EngineRun {
         id: "rcube",
         name: "RCube",
         label: "RCube center and edge reduction",
         moves,
-        elapsed_ms: handoff_elapsed_ms.unwrap_or_else(|| started.elapsed().as_millis()),
+        elapsed_ms: started.elapsed().as_millis(),
     }
 }
 
@@ -450,9 +448,9 @@ fn rcube_moves(
     control: &NativeReductionControl,
     progress: Option<&ProgressFn>,
     fast_center_replay: bool,
-) -> (Result<Vec<Move>, String>, Option<u128>) {
+) -> Result<Vec<Move>, String> {
     if !(4..=MAX_NATIVE_CUBE_SIZE).contains(&n) || colors.len() != 6 * n * n {
-        return (Err("invalid cube size or sticker buffer".to_string()), None);
+        return Err("invalid cube size or sticker buffer".to_string());
     }
 
     let mut raw_moves = std::ptr::null_mut();
@@ -462,7 +460,6 @@ fn rcube_moves(
         .cast_mut()
         .cast::<c_void>();
     let mut progress_context = progress.map(|report| SolveProgressContext { report });
-    let mut handoff_elapsed_ms = 0.0f64;
     let progress_observer = progress_context
         .as_mut()
         .map(|_| rcube_report_progress as ProgressObserver);
@@ -483,7 +480,6 @@ fn rcube_moves(
             None,
             std::ptr::null_mut(),
             fast_center_replay,
-            &mut handoff_elapsed_ms,
             &mut raw_moves,
             &mut raw_move_count,
             error.as_mut_ptr(),
@@ -494,18 +490,15 @@ fn rcube_moves(
         let message = unsafe { CStr::from_ptr(error.as_ptr()) }
             .to_string_lossy()
             .into_owned();
-        return (
-            Err(if message.is_empty() {
-                "RCube solve failed".to_string()
-            } else {
-                message
-            }),
-            None,
-        );
+        return Err(if message.is_empty() {
+            "RCube solve failed".to_string()
+        } else {
+            message
+        });
     }
 
     if raw_move_count > 0 && raw_moves.is_null() {
-        return (Err("RCube returned an empty move buffer".to_string()), None);
+        return Err("RCube returned an empty move buffer".to_string());
     }
     let engine_moves = if raw_move_count == 0 {
         Vec::new()
@@ -516,20 +509,12 @@ fn rcube_moves(
 
     let mut moves = Vec::with_capacity(engine_moves.len());
     for engine_move in engine_moves {
-        let movement = match rcube_move_to_core(engine_move, n) {
-            Ok(movement) => movement,
-            Err(error) => return (Err(error), None),
-        };
+        let movement = rcube_move_to_core(engine_move, n)?;
         if !movement.is_noop() {
             moves.push(movement);
         }
     }
-    let handoff = if handoff_elapsed_ms > 0.0 {
-        Some(handoff_elapsed_ms.round() as u128)
-    } else {
-        None
-    };
-    (Ok(moves), handoff)
+    Ok(moves)
 }
 
 fn rcube_moves_stream(
@@ -570,7 +555,6 @@ fn rcube_moves_stream(
             Some(rcube_report_move_chunk),
             (&mut move_context as *mut MoveStreamContext).cast::<c_void>(),
             n > TEXTURE_RENDER_THRESHOLD,
-            std::ptr::null_mut(),
             &mut raw_moves,
             &mut raw_move_count,
             error.as_mut_ptr(),

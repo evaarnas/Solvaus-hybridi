@@ -114,14 +114,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
              (Number.isFinite(Number(L.elapsedMs)) && Number(L.elapsedMs) > 0
                ? ' · elapsed '+elapsedLabel(Number(L.elapsedMs))
                : '') )
-          : (L.stopped
-              ? laneLabel
-              : (L.solved
-                  ? engineName(L.id)+' · '+Number(L.moveCount).toLocaleString()+' moves'+
-                    (Number.isFinite(Number(L.elapsedMs)) && Number(L.elapsedMs) > 0
-                      ? ' · elapsed '+elapsedLabel(Number(L.elapsedMs))+' — lost'
-                      : ' — lost')
-                  : (L.label||'searching…')));
+          : (L.stopped?laneLabel:(L.solved?laneLabel:(L.label||'searching…')));
         if (L.stopped) el.setAttribute('aria-valuetext', laneLabel);
         if(star) star.style.display = isWin ? 'inline' : 'none';
       });
