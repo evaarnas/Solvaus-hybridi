@@ -221,9 +221,7 @@ fn build_gullicube() {
     let Some(profile_dir) = out_dir.ancestors().nth(3).map(Path::to_path_buf) else {
         return;
     };
-    let exe_name = if android {
-        "gullicube"
-    } else if cfg!(windows) {
+    let exe_name = if cfg!(windows) {
         "gullicube.exe"
     } else {
         "gullicube"
@@ -312,7 +310,7 @@ fn build_gullicube() {
     }
     let built = out_dir.join(exe_name);
     command.arg("-o").arg(&built);
-    if cfg!(windows) && !android {
+    if cfg!(windows) {
         command.arg("-static");
     }
     if android {

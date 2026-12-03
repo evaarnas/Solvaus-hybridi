@@ -27,6 +27,8 @@ type MoveChunkObserver = unsafe extern "C" fn(*mut c_void, *const RcubeMove, usi
 
 struct SolveProgressContext<'a> {
     report: &'a (dyn Fn(f64) + Send + Sync),
+    started: Arc<Instant>,
+    handoff: Arc<Mutex<Option<u128>>>,
 }
 
 struct MoveStreamContext {
@@ -80,6 +82,15 @@ unsafe extern "C" fn rcube_report_progress(context: *mut c_void, percent: f64) {
     let Some(context) = (unsafe { context.cast::<SolveProgressContext<'_>>().as_ref() }) else {
         return;
     };
+    if percent >= 99.5 {
+        let mut handoff = context
+            .handoff
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if handoff.is_none() {
+            *handoff = Some(context.started.elapsed().as_millis());
+        }
+    }
     (context.report)(percent.clamp(0.0, 100.0));
 }
 
@@ -95,7 +106,6 @@ extern "C" {
         report_moves: Option<MoveChunkObserver>,
         moves_context: *mut c_void,
         fast_center_replay: bool,
-        handoff_elapsed_ms: *mut f64,
         output_moves: *mut *mut RcubeMove,
         output_count: *mut usize,
         error: *mut c_char,
@@ -461,8 +471,13 @@ fn rcube_moves(
     let cancellation_context = (control as *const NativeReductionControl)
         .cast_mut()
         .cast::<c_void>();
-    let mut progress_context = progress.map(|report| SolveProgressContext { report });
-    let mut handoff_elapsed_ms = 0.0f64;
+    let started = Arc::new(Instant::now());
+    let handoff_elapsed_ms = Arc::new(Mutex::new(None::<u128>));
+    let mut progress_context = progress.map(|report| SolveProgressContext {
+        report,
+        started: Arc::clone(&started),
+        handoff: Arc::clone(&handoff_elapsed_ms),
+    });
     let progress_observer = progress_context
         .as_mut()
         .map(|_| rcube_report_progress as ProgressObserver);
@@ -483,7 +498,6 @@ fn rcube_moves(
             None,
             std::ptr::null_mut(),
             fast_center_replay,
-            &mut handoff_elapsed_ms,
             &mut raw_moves,
             &mut raw_move_count,
             error.as_mut_ptr(),
@@ -524,11 +538,10 @@ fn rcube_moves(
             moves.push(movement);
         }
     }
-    let handoff = if handoff_elapsed_ms > 0.0 {
-        Some(handoff_elapsed_ms.round() as u128)
-    } else {
-        None
-    };
+    let handoff = handoff_elapsed_ms
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone();
     (Ok(moves), handoff)
 }
 
@@ -548,7 +561,11 @@ fn rcube_moves_stream(
     let cancellation_context = (control as *const NativeReductionControl)
         .cast_mut()
         .cast::<c_void>();
-    let mut progress_context = progress.map(|report| SolveProgressContext { report });
+    let mut progress_context = progress.map(|report| SolveProgressContext {
+        report,
+        started: Arc::new(Instant::now()),
+        handoff: Arc::new(Mutex::new(None::<u128>)),
+    });
     let progress_observer = progress_context
         .as_mut()
         .map(|_| rcube_report_progress as ProgressObserver);
@@ -570,7 +587,6 @@ fn rcube_moves_stream(
             Some(rcube_report_move_chunk),
             (&mut move_context as *mut MoveStreamContext).cast::<c_void>(),
             n > TEXTURE_RENDER_THRESHOLD,
-            std::ptr::null_mut(),
             &mut raw_moves,
             &mut raw_move_count,
             error.as_mut_ptr(),
