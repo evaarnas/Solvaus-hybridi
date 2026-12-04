@@ -493,7 +493,7 @@ def main() -> int:
         "verificationLabel+' · replay '+replayDone",
         "var winnerResult = (this.realLanes || []).find",
         "_resultElapsedMs",
-        "var replayPct = replayTotal",
+        "The lane stays frozen at the solved result",
         "handoffElapsedMs",
         "if (self.showSolution) self.showSolution();",
         "display:none;width:100%;height:42px",

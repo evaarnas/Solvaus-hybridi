@@ -2162,9 +2162,7 @@ class Component extends DCLogic {
           var stat = lane.querySelector('[data-stat]');
           var replayDone = self.movesDone || 0;
           var replayTotal = self.totalMoves || replayDone;
-          var replayPct = replayTotal ? Math.max(0, Math.min(100, Math.round(replayDone * 100 / replayTotal))) : 0;
-          if (fill) fill.style.width = replayPct+'%';
-          if (pct){ pct.textContent = replayPct+'%'; pct.style.color = replayPct >= 100 ? '#1BA64B' : ''; }
+          // The lane stays frozen at the solved result; only the stat text tracks the replay.
           if (stat) stat.textContent = (isTrustedResult(self)?'unverified':'verified')+' · replay '+replayDone.toLocaleString()+' / '+replayTotal.toLocaleString();
         }
       }
