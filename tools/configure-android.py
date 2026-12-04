@@ -23,6 +23,7 @@ BUILD_TASK_PACKAGE = "package com.gmail.solvaus.hybridi.kotlin"
 MAIN_ACTIVITY_SOURCE = '''package com.gmail.solvaus.hybridi
 
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -30,6 +31,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     WindowCompat.enableEdgeToEdge(window)
     hideSystemBars()
   }
