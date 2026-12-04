@@ -2748,23 +2748,6 @@ class Component extends DCLogic {
       if (origUnmount) origUnmount();
     };
     ensureWorker(inst);   // warm up the solver worker so it's ready before the first solve
-    // Keep the display awake while the page is visible (screensaver/lock prevention).
-    var wakeSentinel = null;
-    function acquireWakeLock(){
-      if (!navigator.wakeLock || document.visibilityState !== 'visible' || wakeSentinel) return;
-      navigator.wakeLock.request('screen').then(function(s){
-        wakeSentinel = s;
-        s.addEventListener('release', function(){ if (wakeSentinel === s) wakeSentinel = null; });
-      }).catch(function(){});
-    }
-    document.addEventListener('visibilitychange', acquireWakeLock);
-    acquireWakeLock();
-    var unmountForWake = inst.componentWillUnmount;
-    inst.componentWillUnmount = function(){
-      document.removeEventListener('visibilitychange', acquireWakeLock);
-      if (wakeSentinel){ try { wakeSentinel.release(); } catch(e){} wakeSentinel = null; }
-      if (unmountForWake) unmountForWake.call(this);
-    };
     updateSolveButtons(inst);   // initial state: Solve enabled, Cancel hidden
 
     // Don't animate fabricated telemetry for dedicated solver paths.
