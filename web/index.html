@@ -878,6 +878,12 @@ class Component extends DCLogic {
         this.movesDone++;
         this._textureReplayIndex++;
       }
+      if (stream && stream.complete && this._textureReplayIndex >= stream.count) {
+        this.movesDone = this.totalMoves;
+        this.updateTextureIncremental();
+        this.onPhaseComplete();
+        return;
+      }
       const frac = stream && !stream.complete
         ? Math.min(0.99, this.movesDone / Math.max(1, stream.count + 1))
         : (this.totalMoves ? this.movesDone / this.totalMoves : 1);
@@ -923,8 +929,7 @@ class Component extends DCLogic {
         ? 'Replaying ' + (winnerIsGullicube ? 'Gullicube' : 'RCube') + ' solution (replay check skipped)'
         : 'Replaying verified ' + (winnerIsGullicube ? 'Gullicube' : 'RCube') + ' solution';
       const replayLength = stream ? stream.count : this._textureReplayMoves.length;
-      if ((!stream || stream.complete) && this._textureReplayIndex >= replayLength &&
-          this.movesDone >= this.totalMoves) this.onPhaseComplete();
+      if ((!stream || stream.complete) && this._textureReplayIndex >= replayLength) this.onPhaseComplete();
       return;
     }
     const frac = solving ? this.texProg : (1 - this.texProg);
@@ -1152,6 +1157,8 @@ class Component extends DCLogic {
       this.ui.status.textContent = 'Solved ✓';
       this.ui.count.style.display = 'none';
       this.finishLanes();
+      this._streamTextureSolve = null;
+      this._textureMoveStream = null;
       this._textureReplayMoves = null;
     }
     this.syncControls();
@@ -1860,7 +1867,8 @@ class Component extends DCLogic {
         origShowSolution();
       }
       var time = this.root.querySelector('[data-sol-time]');
-      var winnerResult = (this.realLanes || []).find(function(lane){ return lane.id === this.realWinner; });
+      var winnerId = this.realWinner;
+      var winnerResult = (this.realLanes || []).find(function(lane){ return lane.id === winnerId; });
       var solutionElapsed = winnerResult && Number.isFinite(Number(winnerResult.elapsedMs)) && Number(winnerResult.elapsedMs) > 0
         ? Number(winnerResult.elapsedMs)
         : (Number.isFinite(Number(this._resultElapsedMs)) && Number(this._resultElapsedMs) > 0
@@ -1952,10 +1960,12 @@ class Component extends DCLogic {
       if (lane){
         var stat=lane.querySelector('[data-stat]'), fill=lane.querySelector('[data-fill]'), pct=lane.querySelector('[data-pct2]');
         if (streamedReady && laneKey === 'det'){
-          lane.setAttribute('aria-valuenow','100'); lane.setAttribute('aria-valuetext','RCube winner; exact replay in progress');
-          if (stat && (!self._textureMoveStream.complete)){
-            stat.textContent='RCube winner · replaying '+(self._textureMoveStream.count||0).toLocaleString()+' exact moves received';
-          }
+            lane.setAttribute('aria-valuenow','100'); lane.setAttribute('aria-valuetext','RCube winner; exact replay in progress');
+            if (stat){
+              stat.textContent = self._textureMoveStream.complete
+                ? 'Replaying '+(isTrustedResult(self)?'unverified':'verified')+' solution · '+(self.movesDone||0).toLocaleString()+' / '+(self.totalMoves||0).toLocaleString()
+                : 'RCube winner · replaying '+(self._textureMoveStream.count||0).toLocaleString()+' exact moves received';
+            }
           if (pct){ pct.textContent='100%'; pct.style.color='#1BA64B'; }
           if (fill){ fill.style.width='100%'; fill.style.opacity='1'; fill.style.transform='none'; fill.style.transition='none'; }
           return;
@@ -2013,7 +2023,7 @@ class Component extends DCLogic {
         if (!self._textureMoveStream.complete){
           self.ui.status.textContent = 'RCube is the winner — exact replay moves are being reconstructed';
         } else {
-          self.ui.status.textContent = 'Solved ✓';
+          self.ui.status.textContent = 'Replaying ' + (isTrustedResult(self)?'':'verified ') + 'RCube solution';
         }
       }
     }
@@ -2317,7 +2327,6 @@ class Component extends DCLogic {
       self._solvePending = false;
       self._solveRequestToken = null;
       self._solveDispatch = null;
-      self._streamTextureSolve = null;
       stopSolveActivity(self);
       showCancel(self, false);
       if (self.ui && self.ui.status) self.ui.status.textContent = 'RCube solved — replaying streamed solution';

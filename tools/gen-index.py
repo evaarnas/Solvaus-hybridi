@@ -487,7 +487,8 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         origShowSolution();
       }
       var time = this.root.querySelector('[data-sol-time]');
-      var winnerResult = (this.realLanes || []).find(function(lane){ return lane.id === this.realWinner; });
+      var winnerId = this.realWinner;
+      var winnerResult = (this.realLanes || []).find(function(lane){ return lane.id === winnerId; });
       var solutionElapsed = winnerResult && Number.isFinite(Number(winnerResult.elapsedMs)) && Number(winnerResult.elapsedMs) > 0
         ? Number(winnerResult.elapsedMs)
         : (Number.isFinite(Number(this._resultElapsedMs)) && Number(this._resultElapsedMs) > 0
@@ -579,10 +580,12 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       if (lane){
         var stat=lane.querySelector('[data-stat]'), fill=lane.querySelector('[data-fill]'), pct=lane.querySelector('[data-pct2]');
         if (streamedReady && laneKey === 'det'){
-          lane.setAttribute('aria-valuenow','100'); lane.setAttribute('aria-valuetext','RCube winner; exact replay in progress');
-          if (stat && (!self._textureMoveStream.complete)){
-            stat.textContent='RCube winner · replaying '+(self._textureMoveStream.count||0).toLocaleString()+' exact moves received';
-          }
+            lane.setAttribute('aria-valuenow','100'); lane.setAttribute('aria-valuetext','RCube winner; exact replay in progress');
+            if (stat){
+              stat.textContent = self._textureMoveStream.complete
+                ? 'Replaying '+(isTrustedResult(self)?'unverified':'verified')+' solution · '+(self.movesDone||0).toLocaleString()+' / '+(self.totalMoves||0).toLocaleString()
+                : 'RCube winner · replaying '+(self._textureMoveStream.count||0).toLocaleString()+' exact moves received';
+            }
           if (pct){ pct.textContent='100%'; pct.style.color='#1BA64B'; }
           if (fill){ fill.style.width='100%'; fill.style.opacity='1'; fill.style.transform='none'; fill.style.transition='none'; }
           return;
@@ -640,7 +643,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         if (!self._textureMoveStream.complete){
           self.ui.status.textContent = 'RCube is the winner — exact replay moves are being reconstructed';
         } else {
-          self.ui.status.textContent = 'Solved ✓';
+          self.ui.status.textContent = 'Replaying ' + (isTrustedResult(self)?'':'verified ') + 'RCube solution';
         }
       }
     }
@@ -944,7 +947,6 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       self._solvePending = false;
       self._solveRequestToken = null;
       self._solveDispatch = null;
-      self._streamTextureSolve = null;
       stopSolveActivity(self);
       showCancel(self, false);
       if (self.ui && self.ui.status) self.ui.status.textContent = 'RCube solved — replaying streamed solution';

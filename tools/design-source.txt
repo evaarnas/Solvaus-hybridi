@@ -866,6 +866,12 @@ class Component extends DCLogic {
         this.movesDone++;
         this._textureReplayIndex++;
       }
+      if (stream && stream.complete && this._textureReplayIndex >= stream.count) {
+        this.movesDone = this.totalMoves;
+        this.updateTextureIncremental();
+        this.onPhaseComplete();
+        return;
+      }
       const frac = stream && !stream.complete
         ? Math.min(0.99, this.movesDone / Math.max(1, stream.count + 1))
         : (this.totalMoves ? this.movesDone / this.totalMoves : 1);
@@ -911,8 +917,7 @@ class Component extends DCLogic {
         ? 'Replaying ' + (winnerIsGullicube ? 'Gullicube' : 'RCube') + ' solution (replay check skipped)'
         : 'Replaying verified ' + (winnerIsGullicube ? 'Gullicube' : 'RCube') + ' solution';
       const replayLength = stream ? stream.count : this._textureReplayMoves.length;
-      if ((!stream || stream.complete) && this._textureReplayIndex >= replayLength &&
-          this.movesDone >= this.totalMoves) this.onPhaseComplete();
+      if ((!stream || stream.complete) && this._textureReplayIndex >= replayLength) this.onPhaseComplete();
       return;
     }
     const frac = solving ? this.texProg : (1 - this.texProg);
@@ -1140,6 +1145,8 @@ class Component extends DCLogic {
       this.ui.status.textContent = 'Solved ✓';
       this.ui.count.style.display = 'none';
       this.finishLanes();
+      this._streamTextureSolve = null;
+      this._textureMoveStream = null;
       this._textureReplayMoves = null;
     }
     this.syncControls();
