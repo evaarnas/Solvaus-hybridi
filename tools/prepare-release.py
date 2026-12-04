@@ -75,7 +75,7 @@ def automatic_notes(target: tuple[int, int, int]) -> list[str]:
     if not anchor:
         raise SystemExit("previous release notes are not committed; supply --note bullets")
     history = subprocess.run(
-        ["git", "log", "--no-merges", "--format=%s", f"{anchor}..HEAD"],
+        ["git", "log", "--reverse", "--no-merges", "--format=%s", f"{anchor}..HEAD"],
         cwd=ROOT,
         check=True,
         capture_output=True,

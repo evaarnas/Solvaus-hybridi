@@ -1,20 +1,19 @@
 # Solvaus-hybridi v0.2.25
 
-- Fixed solved state.
-- Put back solution panel time.
-- Fixed loser elapsed time again.
-- Fixed loser elapsed time.
-- Enhanced gullicube handling in solver logic and reset streams on competition mode change.
-- Removed MAX_TEXTURE_DIMENSION.
-- Fixed status text when animating.
-- Slowed down cubes from 22x22 to 100x100, because they were "too" fast compared to cubie-based.
-- Prevent incomplete scrolling by making it instant.
-- Fixed handoff scrolling.
-- Show the solution time, not the postprocessing.
-- Rationalized elapsed time fractions.
-- Fixed progress percentages.
-- Fixed shortest mode.
-- Fixed gullicube status.
-- Removed useless and erroneous tooltips.
-- Fixed percentage indicator while animating.
 - Some RCube optimizations.
+- Fixed percentage indicator while animating.
+- Removed useless and erroneous tooltips.
+- Fixed gullicube status.
+- Fixed shortest mode.
+- Fixed progress percentages.
+- Rationalized elapsed time fractions.
+- Show the solution time, not the postprocessing.
+- Fixed handoff scrolling.
+- Prevent incomplete scrolling by making it instant.
+- Slowed down cubes from 22x22 to 100x100, because they were "too" fast compared to cubie-based.
+- Fixed status text when animating.
+- Removed MAX_TEXTURE_DIMENSION.
+- Enhanced gullicube handling in solver logic and reset streams on competition mode change.
+- Fixed loser elapsed time.
+- Put back solution panel time.
+- Fixed solved state.
