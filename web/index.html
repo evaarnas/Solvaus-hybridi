@@ -2884,6 +2884,9 @@ class Component extends DCLogic {
     // Idle-state conditions only; solve locking lives in updateSolveButtons().
     function refreshCustomScramble(self){
       var n=self.n||3;
+      // Custom scrambles don't work reliably on 4×4 and larger, so the panel is hidden there.
+      var panel=self.root.querySelector('[data-custom-scramble]');
+      if (panel) panel.style.display=n>=4?'none':'';
       var width=self.root.querySelector('[data-turn-width]');
       if (width){
         var previous=Math.max(1,Math.min(Number(width.value)||1,n>=4?Math.floor(n/2):1));
