@@ -329,7 +329,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
     }
 
     inst.scramble = function(){
-      if (this.busy) return;
+      if (this.busy || this._solvePending) return;
       const N = this.n;
       const core = nativeCore();
       if (core && N >= 4 && N <= SOLVE_MAX_N){
@@ -1339,6 +1339,14 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       }
       var ss = self.root.querySelector('[data-solver-select]');
       if (ss) ss.disabled = solving;
+      // Everything except Cancel and the turn speed is locked for the whole solve.
+      // syncControls() has just restored the idle state, so only lock here.
+      if (solving){
+        self.root.querySelectorAll('[data-act-scramble],[data-act-replay],[data-act-reset],[data-inc],[data-dec]').forEach(function(el){
+          el.disabled = true; el.setAttribute('aria-disabled','true'); el.style.opacity = '.4'; el.style.pointerEvents = 'none';
+        });
+      }
+      self.root.querySelectorAll('[data-nslider],[data-n-input],[data-scramble],[data-competition-mode],[data-gullicube-fast]').forEach(function(el){ el.disabled = solving; });
       var cb = self.root.querySelector('[data-cancel-solve]');
       if (cb){
         cb.disabled = !solving;
