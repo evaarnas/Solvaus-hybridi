@@ -1322,10 +1322,17 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       if (self.ui && self.ui.status) self.ui.status.textContent = 'Solve cancelled — scramble or solve again';
       if (self.syncControls) self.syncControls();
     }
-    // Solve is disabled for the whole solve (search + replay). Cancel is only
-    // exposed while there is an operation it can actually stop.
+    // Single place for "what is locked while a solve runs". Everything except Cancel
+    // and the turn speed is locked for the whole solve (search + replay). The base
+    // refreshers (design syncControls, refreshCustomScramble) restore the idle state
+    // each time and know nothing about solving; this runs after them and only adds locks.
+    var LOCK_ONLY = '[data-act-scramble],[data-act-replay],[data-act-reset],[data-inc],[data-dec],' +
+      '[data-nslider],[data-n-input],[data-turn-width],[data-turn-face],[data-turn-amount],[data-turn-undo],' +
+      '[data-alg-input],[data-alg-apply],[data-alg-clear]';
+    var LOCK_OWNED = '[data-scramble],[data-solver-select],[data-competition-mode],[data-gullicube-fast]';
     function updateSolveButtons(self){
       var solving = !!self._solvePending || (self.busy && self.phase === 'solving');
+      var locked = !!self.busy || !!self._solvePending;
       var solveBtn = self.root.querySelector('[data-onclick="onSolve"]');
       // Solve is greyed ONLY while a solve is in progress. Otherwise it stays
       // clickable even on a solved/fresh cube (it scrambles first), so it never
@@ -1337,16 +1344,14 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         solveBtn.style.pointerEvents = solving ? 'none' : 'auto';
         solveBtn.style.cursor = solving ? 'default' : 'pointer';
       }
-      var ss = self.root.querySelector('[data-solver-select]');
-      if (ss) ss.disabled = solving;
-      // Everything except Cancel and the turn speed is locked for the whole solve.
-      // syncControls() has just restored the idle state, so only lock here.
-      if (solving){
-        self.root.querySelectorAll('[data-act-scramble],[data-act-replay],[data-act-reset],[data-inc],[data-dec]').forEach(function(el){
-          el.disabled = true; el.setAttribute('aria-disabled','true'); el.style.opacity = '.4'; el.style.pointerEvents = 'none';
+      if (locked){
+        self.root.querySelectorAll(LOCK_ONLY).forEach(function(el){
+          el.disabled = true; el.setAttribute('aria-disabled','true');
+          if (el.hasAttribute('data-act-scramble') || el.hasAttribute('data-act-replay') || el.hasAttribute('data-act-reset') ||
+              el.hasAttribute('data-inc') || el.hasAttribute('data-dec')){ el.style.opacity = '.4'; el.style.pointerEvents = 'none'; }
         });
       }
-      self.root.querySelectorAll('[data-nslider],[data-n-input],[data-scramble],[data-competition-mode],[data-gullicube-fast]').forEach(function(el){ el.disabled = solving; });
+      self.root.querySelectorAll(LOCK_OWNED).forEach(function(el){ el.disabled = solving; });
       var cb = self.root.querySelector('[data-cancel-solve]');
       if (cb){
         cb.disabled = !solving;
@@ -1459,8 +1464,9 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       error.textContent=message||'';
       error.style.display=message ? 'block' : 'none';
     }
+    // Idle-state conditions only; solve locking lives in updateSolveButtons().
     function refreshCustomScramble(self){
-      var blocked=!!self.busy||!!self._solvePending, n=self.n||3;
+      var n=self.n||3;
       var width=self.root.querySelector('[data-turn-width]');
       if (width){
         var previous=Math.max(1,Math.min(Number(width.value)||1,n>=4?Math.floor(n/2):1));
@@ -1473,15 +1479,15 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
           }
           width.dataset.n=String(n); width.value=String(Math.min(previous,maxWidth));
         }
-        width.disabled=blocked;
+        width.disabled=false;
       }
       var atCap=n===2 && (self.scrambleMoveCount||0)>=SOLVE_MAX_DEPTH;
-      self.root.querySelectorAll('[data-turn-face],[data-turn-amount],[data-alg-apply],[data-alg-clear]').forEach(function(el){ el.disabled=blocked||(el.hasAttribute('data-turn-face')&&atCap); });
-      var input=self.root.querySelector('[data-alg-input]'); if(input) input.disabled=blocked;
-      var undo=self.root.querySelector('[data-turn-undo]'); if(undo) undo.disabled=blocked||!!self.hasSolution||!(self._manualGroups&&self._manualGroups.length);
+      self.root.querySelectorAll('[data-turn-face],[data-turn-amount],[data-alg-apply],[data-alg-clear]').forEach(function(el){ el.disabled=el.hasAttribute('data-turn-face')&&atCap; });
+      var input=self.root.querySelector('[data-alg-input]'); if(input) input.disabled=false;
+      var undo=self.root.querySelector('[data-turn-undo]'); if(undo) undo.disabled=!!self.hasSolution||!(self._manualGroups&&self._manualGroups.length);
       var replay=self.root.querySelector('[data-act-replay]');
       if(replay){
-        var replayDisabled=blocked||!(self.lastSolution&&self.lastSolution.length);
+        var replayDisabled=!(self.lastSolution&&self.lastSolution.length);
         replay.disabled=replayDisabled; replay.setAttribute('aria-disabled',String(replayDisabled));
         replay.style.opacity=replayDisabled?'0.42':'1'; replay.style.pointerEvents=replayDisabled?'none':'auto';
       }
@@ -1492,11 +1498,12 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       });
       var count=self.root.querySelector('[data-custom-count]'); if(count){ var c=self.scrambleMoveCount||0; count.textContent=c+' move'+(c===1?'':'s'); }
       var slider=self.root.querySelector('[data-nslider]');
-      if(slider){ slider.min='2'; slider.max=String(SOLVE_MAX_N); slider.step='1'; slider.value=String(n); slider.disabled=blocked; }
+      if(slider){ slider.min='2'; slider.max=String(SOLVE_MAX_N); slider.step='1'; slider.value=String(n); slider.disabled=false; }
       var sizeInput=self.root.querySelector('[data-n-input]');
-      if(sizeInput){ sizeInput.min='2'; sizeInput.max=String(SOLVE_MAX_N); sizeInput.step='1'; sizeInput.value=String(n); sizeInput.disabled=blocked; }
-      var inc=self.root.querySelector('[data-inc]'); if(inc) inc.disabled=blocked||n>=SOLVE_MAX_N;
-      var dec=self.root.querySelector('[data-dec]'); if(dec) dec.disabled=blocked||n<=2;
+      if(sizeInput){ sizeInput.min='2'; sizeInput.max=String(SOLVE_MAX_N); sizeInput.step='1'; sizeInput.value=String(n); sizeInput.disabled=false; }
+      var inc=self.root.querySelector('[data-inc]'); if(inc) inc.disabled=n>=SOLVE_MAX_N;
+      var dec=self.root.querySelector('[data-dec]'); if(dec) dec.disabled=n<=2;
+      updateSolveButtons(self);   // re-apply solve locks on top of the idle state
     }
     function commitCustomState(self, label){
       var solved=false;
