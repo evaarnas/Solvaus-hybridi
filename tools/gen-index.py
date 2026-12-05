@@ -1341,14 +1341,13 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         solveBtn.disabled = solving;
         solveBtn.setAttribute('aria-disabled', String(solving));
         solveBtn.style.opacity = solving ? '0.45' : '1';
-        solveBtn.style.pointerEvents = solving ? 'none' : 'auto';
-        solveBtn.style.cursor = solving ? 'default' : 'pointer';
+        solveBtn.style.cursor = solving ? '' : 'pointer';
       }
       if (locked){
         self.root.querySelectorAll(LOCK_ONLY).forEach(function(el){
           el.disabled = true; el.setAttribute('aria-disabled','true');
           if (el.hasAttribute('data-act-scramble') || el.hasAttribute('data-act-replay') || el.hasAttribute('data-act-reset') ||
-              el.hasAttribute('data-inc') || el.hasAttribute('data-dec')){ el.style.opacity = '.4'; el.style.pointerEvents = 'none'; }
+              el.hasAttribute('data-inc') || el.hasAttribute('data-dec')){ el.style.opacity = '.4'; }
         });
       }
       self.root.querySelectorAll(LOCK_OWNED).forEach(function(el){ el.disabled = solving; });
@@ -1489,7 +1488,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       if(replay){
         var replayDisabled=!(self.lastSolution&&self.lastSolution.length);
         replay.disabled=replayDisabled; replay.setAttribute('aria-disabled',String(replayDisabled));
-        replay.style.opacity=replayDisabled?'0.42':'1'; replay.style.pointerEvents=replayDisabled?'none':'auto';
+        replay.style.opacity=replayDisabled?'0.42':'1';
       }
       self.root.querySelectorAll('[data-turn-amount]').forEach(function(el){
         var on=Number(el.dataset.turnAmount)===(self._turnAmount||1);

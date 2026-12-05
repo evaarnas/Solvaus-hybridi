@@ -13,7 +13,8 @@
 html,body{margin:0;padding:0;background:#ECEBE6}
 button{font-family:inherit;cursor:pointer;border:none;background:none}
 button:focus-visible,input:focus-visible{outline:3px solid #1573E6;outline-offset:3px}
-button:disabled{cursor:not-allowed;opacity:.42}
+input[type=range]{cursor:pointer}
+button:disabled,input:disabled,select:disabled,textarea:disabled{cursor:not-allowed;opacity:.42}
 ::-webkit-scrollbar{width:11px;height:11px}
 ::-webkit-scrollbar-thumb{background:#dad7d0;border-radius:9px;border:3px solid transparent;background-clip:padding-box}
 ::-webkit-scrollbar-thumb:hover{background:#c8c4bb}
@@ -145,7 +146,7 @@ html.android [data-size-note]{font-size:12px!important}
           </div>
 
           <div style="display:flex;align-items:center;gap:11px;margin-top:13px;">
-            <input data-nslider aria-label="Cube size" type="range" min="2" max="21" step="1" onChange="{{ onNSlider }}" style="flex:1;accent-color:#161514;height:4px;cursor:pointer;">
+            <input data-nslider aria-label="Cube size" type="range" min="2" max="21" step="1" onChange="{{ onNSlider }}" style="flex:1;accent-color:#161514;height:4px;">
             <span data-nval style="font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:500;color:#161514;min-width:64px;text-align:right;">3×3</span>
           </div>
           <div data-size-note style="font-size:11px;color:#66635C;margin-top:9px;line-height:1.45;">Only supported sizes are available. The browser supports 2×2 through the desktop cubie-render limit; large solves may take up to 10 minutes.</div>
@@ -156,7 +157,7 @@ html.android [data-size-note]{font-size:12px!important}
             <span style="font-size:11px;font-weight:600;letter-spacing:.09em;color:#A6A299;">SCRAMBLE DEPTH</span>
             <span data-scramble-val style="font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:500;color:#161514;">20</span>
           </div>
-          <input data-scramble aria-label="Scramble depth" type="range" min="4" max="40" step="1" onChange="{{ onScrambleInput }}" style="width:100%;accent-color:#161514;height:4px;cursor:pointer;">
+          <input data-scramble aria-label="Scramble depth" type="range" min="4" max="40" step="1" onChange="{{ onScrambleInput }}" style="width:100%;accent-color:#161514;height:4px;">
 
           <div style="height:1px;background:#F1EFEA;margin:16px 0;"></div>
 
@@ -1321,7 +1322,6 @@ class Component extends DCLogic {
       el.disabled = !!off;
       el.setAttribute('aria-disabled', String(!!off));
       el.style.opacity = off ? '.4' : '1';
-      el.style.pointerEvents = off ? 'none' : 'auto';
     };
     dis(this.q('[data-act-scramble]'), this.busy);
     dis(this.q('[data-act-solve]'), this.busy || !this.scrambled);
