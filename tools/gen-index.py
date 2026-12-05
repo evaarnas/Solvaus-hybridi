@@ -571,13 +571,6 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         var estimateLabel = estimatedProgress === null ? '' : ' · estimated ' + estimatedProgress + '%';
         self.ui.status.textContent = engine + ': ' + self.n + '×' + self.n + estimateLabel + ' · Cancel available';
       }
-      var badge = self.root.querySelector('[data-solve-elapsed]');
-      if (!badge && self.ui && self.ui.status){
-        badge=document.createElement('span'); badge.setAttribute('data-solve-elapsed',''); badge.setAttribute('aria-hidden','true');
-        badge.style.cssText='margin-left:7px;font:600 10.5px/1.2 ui-monospace,SFMono-Regular,monospace;color:#1573E6;background:#EAF3FF;border-radius:999px;padding:3px 7px;';
-        self.ui.status.insertAdjacentElement('afterend', badge);
-      }
-      if (badge){ badge.style.display='inline-block'; badge.textContent=elapsedLabel(elapsed); }
       var travel = self.reducedMotion ? 0 : ((Math.floor(elapsed/500)%4) * 80);
       solveLaneKeys(self).forEach(function(laneKey){
       var laneName = (pickedSolver === 'competition' || pickedSolver === 'competition_fastest')
@@ -848,7 +841,6 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         }
       });
       self._solveStatusKey = null;
-      var badge=self.root.querySelector('[data-solve-elapsed]'); if (badge) badge.style.display='none';
       ['det','beam'].forEach(function(k){
         var lane=self.root.querySelector('[data-lane="'+k+'"]');
         if (lane){ lane.removeAttribute('aria-valuetext'); var fill=lane.querySelector('[data-fill]'); if(fill){ fill.style.opacity='1'; fill.style.transform='none'; } }
