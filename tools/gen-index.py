@@ -793,12 +793,31 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       if (replaying){
         if (self._replayStartedAt == null){
           self._replayStartedAt = performance.now();
+          var st = self.ui && self.ui.status;
+          if (st){
+            var timer = self.root.querySelector('[data-replay-timer]');
+            if (!timer){
+              timer = document.createElement('span');
+              timer.setAttribute('data-replay-timer', '');
+              timer.setAttribute('aria-hidden', 'true');
+              timer.style.cssText = 'font-size:12.5px;color:#6E6A61;margin-left:8px;font-variant-numeric:tabular-nums;';
+              st.insertAdjacentElement('afterend', timer);
+            }
+            timer.style.display = '';
+            clearInterval(self._replayTimerTick);
+            var tick = function(){ if (self._replayStartedAt != null) timer.textContent = '· ' + elapsedLabel(performance.now() - self._replayStartedAt); };
+            tick();
+            self._replayTimerTick = setInterval(tick, 100);
+          }
           clearInterval(self._replayHeartbeat);
           refreshReplayActivity(self);
           self._replayHeartbeat = setInterval(function(){ refreshReplayActivity(self); }, 500);
         }
       } else if (self._replayStartedAt != null){
         clearInterval(self._replayHeartbeat);
+        clearInterval(self._replayTimerTick);
+        var timerEl = self.root.querySelector('[data-replay-timer]');
+        if (timerEl){ timerEl.textContent = ''; timerEl.style.display = 'none'; }
         self._replayHeartbeat = null;
         self._replayStartedAt = null;
         self._replayElapsedLabel = null;
@@ -1368,6 +1387,16 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       var origSyncC = inst.syncControls.bind(inst);
       inst.syncControls = function(){ origSyncC(); updateSolveButtons(this); updateReplayActivity(this); };
     }
+    var origPhaseComplete = inst.onPhaseComplete.bind(inst);
+    inst.onPhaseComplete = function(){
+      var wasSolving = this.phase === 'solving';
+      var replayStart = this._replayStartedAt;
+      origPhaseComplete();
+      // Show how long the replay animation took.
+      var label = replayStart != null ? elapsedLabel(performance.now() - replayStart) : '';
+      if (wasSolving && this.phase === 'idle' && this.hasSolution && label && this.ui && this.ui.status &&
+          this.ui.status.textContent === 'Solved ✓') this.ui.status.textContent = 'Solved ✓ · ' + label;
+    };
     var origUnmount = inst.componentWillUnmount ? inst.componentWillUnmount.bind(inst) : null;
     inst.componentWillUnmount = function(){
       clearTimeout(this._workerLoadTimer);
