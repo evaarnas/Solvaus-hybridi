@@ -320,6 +320,8 @@ const CUBIE_RENDER_MAX = 21;
 const MAX_NATIVE_CUBE_SIZE = 1001;
 const FULL_SPEED_TEXTURE_SIZE = 100;
 const ANIMATION_TARGET_FRAMES = 840;
+// Largest cube whose turns are animated; bigger cubes apply moves in instant batches.
+const ANIMATED_TURN_MAX_N = CUBIE_RENDER_MAX;
 class Component extends DCLogic {
   state = {};
 
@@ -1373,7 +1375,7 @@ class Component extends DCLogic {
         }
         else this.updateHUD();
       } else if (this.queue.length) {
-        if (this.n > 5) {
+        if (this.n > ANIMATED_TURN_MAX_N) {
           const batchSize = Math.min(24, Math.max(8, Math.ceil(this.totalMoves / ANIMATION_TARGET_FRAMES)));
           let batch = batchSize;
           while (batch-- > 0 && this.queue.length) {
