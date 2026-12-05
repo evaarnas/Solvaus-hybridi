@@ -15,6 +15,7 @@ button{font-family:inherit;cursor:pointer;border:none;background:none}
 button:focus-visible,input:focus-visible{outline:3px solid #1573E6;outline-offset:3px}
 button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform .08s ease-out,filter .08s ease-out}
 button:not(:disabled):active{transform:translateY(1px) scale(.96);filter:brightness(.92)}
+@media (hover:none){button:not(:disabled):active{transition-delay:.12s}}
 input[type=range]{cursor:pointer}
 button:disabled,input:disabled,select:disabled,textarea:disabled{cursor:not-allowed;opacity:.42}
 ::-webkit-scrollbar{width:11px;height:11px}
@@ -50,7 +51,7 @@ html.android .cube-viewport > div[style*="bottom:26px"] [data-move],html.android
 html.android .control-rail{gap:10px!important;padding-right:0!important}
 html.android .control-rail > div{padding:14px!important}
 html.android .control-rail button{min-height:44px}
-html.android .control-rail input[type=range]{height:28px!important}
+html.android .control-rail input[type=range]{height:28px!important;touch-action:pan-y}
 html.android .control-rail input[type=number]{height:40px!important;font-size:16px!important}
 html.android [data-size-note]{font-size:12px!important}
 @media (orientation:landscape){
