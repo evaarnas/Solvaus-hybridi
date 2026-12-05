@@ -13,6 +13,8 @@
 html,body{margin:0;padding:0;background:#ECEBE6}
 button{font-family:inherit;cursor:pointer;border:none;background:none}
 button:focus-visible,input:focus-visible{outline:3px solid #1573E6;outline-offset:3px}
+button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform .08s ease-out,filter .08s ease-out}
+button:not(:disabled):active{transform:translateY(1px) scale(.96);filter:brightness(.92)}
 input[type=range]{cursor:pointer}
 button:disabled,input:disabled,select:disabled,textarea:disabled{cursor:not-allowed;opacity:.42}
 ::-webkit-scrollbar{width:11px;height:11px}
