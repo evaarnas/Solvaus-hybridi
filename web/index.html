@@ -852,10 +852,11 @@ class Component extends DCLogic {
 
   advanceTexture(dt) {
     const speedK = 0.52 / this.speedDur;
-    const n = Math.max(CUBIE_RENDER_MAX + 1, this.N || CUBIE_RENDER_MAX + 1);
-    const sizeRamp = n >= FULL_SPEED_TEXTURE_SIZE
-      ? 1
-      : 5 - 4 * ((n - (CUBIE_RENDER_MAX + 1)) / (FULL_SPEED_TEXTURE_SIZE - (CUBIE_RENDER_MAX + 1)));
+    const firstTexture = (this.RENDER_CUBIE_MAX || CUBIE_RENDER_MAX) + 1;
+    const n = Math.max(firstTexture, this.N || firstTexture);
+    // Quadratic ease: the slowdown fades out gradually, so mid sizes stay close to the small-size pace.
+    const rampT = (n - firstTexture) / (FULL_SPEED_TEXTURE_SIZE - firstTexture);
+    const sizeRamp = n >= FULL_SPEED_TEXTURE_SIZE ? 1 : 1 + 4 * (1 - rampT * rampT);
     const dur = (this.phase === 'scrambling' ? 1.3 : 2.8 * sizeRamp) / speedK;
     this.texProg = Math.min(1, this.texProg + dt / dur);
     const solving = this.phase === 'solving';

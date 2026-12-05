@@ -558,7 +558,7 @@ def main() -> int:
         "const MAX_NATIVE_CUBE_SIZE = 1001",
         "const FULL_SPEED_TEXTURE_SIZE = 100",
         "const ANIMATION_TARGET_FRAMES = 840",
-        "const n = Math.max(CUBIE_RENDER_MAX + 1, this.N || CUBIE_RENDER_MAX + 1);",
+        "const firstTexture = (this.RENDER_CUBIE_MAX || CUBIE_RENDER_MAX) + 1;",
         "const sizeRamp = n >= FULL_SPEED_TEXTURE_SIZE",
         "scr: new Uint8Array(d * d)",
         "const pixels = face.image.data, palette = face.palette;",
