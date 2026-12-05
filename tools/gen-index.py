@@ -1643,6 +1643,45 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
     configureSupportedSizes(inst);
     wireCustomScramble(inst);
 
+    // Touch guard for sliders: a touch that lands during/just after a scroll, or that turns into a
+    // vertical scroll, must not change the value (taps on the track otherwise jump it).
+    function guardTouchSliders(self){
+      var lastScroll=0, gesture=null, restoring=false;
+      document.addEventListener('scroll',function(){ lastScroll=performance.now(); },true);
+      function isRange(el){ return !!(el&&el.matches&&el.matches('input[type=range]')); }
+      function restore(g){
+        if (g.el.value===g.value) return;
+        restoring=true; g.el.value=g.value;
+        g.el.dispatchEvent(new Event('input',{bubbles:true})); g.el.dispatchEvent(new Event('change',{bubbles:true}));
+        restoring=false;
+      }
+      self.root.addEventListener('touchstart',function(e){
+        if (!isRange(e.target)) return;
+        var t=e.touches[0];
+        gesture={ el:e.target, value:e.target.value, x:t.clientX, y:t.clientY, block:performance.now()-lastScroll<300, scrolled:false };
+        if (gesture.block && e.cancelable) e.preventDefault();
+      },{capture:true,passive:false});
+      self.root.addEventListener('touchmove',function(e){
+        if (!gesture) return;
+        var t=e.touches[0], dx=Math.abs(t.clientX-gesture.x), dy=Math.abs(t.clientY-gesture.y);
+        if (dy>10 && dy>dx) gesture.scrolled=true;
+      },{capture:true,passive:true});
+      function finish(){
+        var g=gesture; gesture=null;
+        if (g && (g.block||g.scrolled)) restore(g);
+      }
+      self.root.addEventListener('touchend',finish,true);
+      self.root.addEventListener('touchcancel',finish,true);
+      self.root.addEventListener('pointercancel',function(e){ if (e.pointerType==='touch') finish(); },true);
+      ['input','change'].forEach(function(type){
+        self.root.addEventListener(type,function(e){
+          if (restoring || !gesture || !isRange(e.target) || e.target!==gesture.el) return;
+          if (gesture.block || gesture.scrolled){ e.stopImmediatePropagation(); }
+        },true);
+      });
+    }
+    guardTouchSliders(inst);
+
     // Make the "Solver Race" panel honest about which engine actually runs:
     //   • 2×2 — three real engines race (meet-in-the-middle, beam, island genetic);
     //   • 3×3 — the two-phase (Kociemba) solver, shown as one near-optimal lane with
