@@ -269,7 +269,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       face=String(face||'').toUpperCase();
       var spec={R:[0,true,1],L:[0,false,-1],U:[1,true,1],D:[1,false,-1],F:[2,true,1],B:[2,false,-1]}[face];
       if (!spec) throw new Error('Use only the faces U, D, L, R, F, and B.');
-      var maxWidth = n >= 4 ? Math.floor(n/2) : 1;
+      var maxWidth = n >= 4 ? n : 1; // pasted solutions can use widths beyond half the cube, up to a whole-cube turn
       width=Math.round(Number(width)||1);
       if (width < 1 || width > maxWidth){
         throw new Error(n < 4 ? 'Wide turns are available on 4×4 and larger cubes.' : 'Turn width must be between 1 and '+maxWidth+' for '+n+'×'+n+'.');
@@ -287,10 +287,22 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       text=String(text||'').replace(/[’‘]/g,"'").replace(/,/g,' ').trim();
       if (!text) throw new Error('Enter at least one move, for example R U R\' U\'.');
       var tokens=text.split(/\s+/).filter(Boolean);
-      var maxTokens=n===2 ? 9 : 100;
-      if (tokens.length > maxTokens) throw new Error(n===2 ? '2×2 custom scrambles are limited to 9 moves so the exact solver can always search deeply enough.' : 'Custom scrambles are limited to 100 moves.');
+      var maxTokens=n===2 ? 9 : (n>=4 ? 30000 : 100);
+      if (tokens.length > maxTokens) throw new Error(n===2 ? '2×2 custom scrambles are limited to 9 moves so the exact solver can always search deeply enough.' : 'Custom scrambles are limited to '+maxTokens.toLocaleString()+' moves.');
       var groups=[];
       tokens.forEach(function(token,index){
+        // Inner-slice moves as printed in solutions, e.g. X[2..=3]' (0-based inclusive layers).
+        var slice=/^([XYZ])\[(\d+)\.\.=(\d+)\](2'?|'|)?$/.exec(token);
+        if (slice){
+          var first=Number(slice[2]), last=Number(slice[3]);
+          if (first > last || last >= n) throw new Error('Move '+(index+1)+' ("'+token+'") is outside a '+n+'×'+n+' cube.');
+          var sliceSuffix=slice[4]||'';
+          var sliceAmount=sliceSuffix.indexOf('2')>=0 ? 2 : sliceSuffix.indexOf("'")>=0 ? -1 : 1;
+          var sliceMoves=[], sliceAxis={X:0,Y:1,Z:2}[slice[1]];
+          for (var rep=0; rep<(sliceAmount===2?2:1); rep++) for (var sl=first; sl<=last; sl++) sliceMoves.push({axis:sliceAxis,layer:sl,dir:sliceAmount===-1?-1:1});
+          groups.push({ notation:slice[1]+'['+first+'..='+last+']'+(sliceAmount===2?'2':sliceAmount<0?"'":''), moves:sliceMoves });
+          return;
+        }
         var match=/^(\d+)?([UDLRFBudlrfb])([wW]?)(2'?|'|)?$/.exec(token);
         if (!match) throw new Error('Move '+(index+1)+' ("'+token+'") is not valid. Try R, R\', R2, Rw, or 3Rw2.');
         var rawFace=match[2], wideMark=!!match[3], prefix=match[1] ? Number(match[1]) : 0;
@@ -1495,9 +1507,9 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
     // Idle-state conditions only; solve locking lives in updateSolveButtons().
     function refreshCustomScramble(self){
       var n=self.n||3;
-      // Custom scrambles don't work reliably on 4×4 and larger, so the panel is hidden there.
+      // Texture-mode cubes have no cubie model or solution notation, so custom scrambles don't apply.
       var panel=self.root.querySelector('[data-custom-scramble]');
-      if (panel) panel.style.display=n>=4?'none':'';
+      if (panel) panel.style.display=n>CUBIE_RENDER_MAX?'none':'';
       var width=self.root.querySelector('[data-turn-width]');
       if (width){
         var previous=Math.max(1,Math.min(Number(width.value)||1,n>=4?Math.floor(n/2):1));

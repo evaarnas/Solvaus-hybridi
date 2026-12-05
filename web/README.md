@@ -34,7 +34,7 @@ Open <http://localhost:8000>. ES modules and WebAssembly do not work through a d
 - Studio solve requests contain the complete sticker-color state—not scramble history.
 - Browser and native cubes through 21×21 replay returned moves through the cube model; native texture-rendered cubes above 21×21 use RCube's solved-state result directly.
 
-Custom scrambles can be entered with `U D L R F B` notation, prime/half-turn suffixes, and supported wide turns such as `Rw` or `3Rw2`. The interactive controls use the same legal move representation.
+Custom scrambles can be entered with `U D L R F B` notation, prime/half-turn suffixes, supported wide turns such as `Rw` or `3Rw2`, and slice moves such as `X[2..=2]`, so solutions copied from the solution field can be pasted back in. The interactive controls use the same legal move representation.
 
 ## Generated source
 

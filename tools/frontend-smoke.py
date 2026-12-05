@@ -353,7 +353,7 @@ const left=makeFaceTurn('L',1,1,4).moves[0];
 const leftPrime=makeFaceTurn('L',1,-1,4).moves[0];
 if (JSON.stringify(right)!=='{{"axis":0,"layer":3,"dir":1}}') throw new Error('R direction mismatch');
 if (JSON.stringify(left)!=='{{"axis":0,"layer":0,"dir":-1}}' || leftPrime.dir!==1) throw new Error('L direction mismatch');
-for (const invalid of [['Rw',3],['3Rw',4],['Q',6],['R '.repeat(10),2]]) {{
+for (const invalid of [['Rw',3],['5Rw',4],['Q',6],['R '.repeat(10),2],['X[0..=4]',4]]) {{
   let failed=false; try {{ parseCustomAlgorithm(invalid[0],invalid[1]); }} catch(e) {{ failed=true; }}
   if (!failed) throw new Error('invalid/unsupported custom notation was accepted: '+invalid[0]);
 }}

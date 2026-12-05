@@ -272,7 +272,7 @@ html.android [data-size-note]{font-size:12px!important}
             <button type="button" data-alg-apply style="flex:1;height:36px;border-radius:10px;background:#161514;color:#fff;font-size:12px;font-weight:600;">Apply from solved</button>
             <button type="button" data-alg-clear style="height:36px;padding:0 12px;border-radius:10px;border:1px solid #E4E1DA;color:#6E6A61;font-size:12px;font-weight:500;">Clear</button>
           </div>
-          <div id="custom-algorithm-help" style="font-size:10.5px;color:#66635C;margin-top:7px;line-height:1.45;">Use U D L R F B, optional prime/2, and wide turns such as Rw or 3Rw. Wide turns are available on 4×4 and larger.</div>
+          <div id="custom-algorithm-help" style="font-size:10.5px;color:#66635C;margin-top:7px;line-height:1.45;">Use U D L R F B, optional prime/2, wide turns such as Rw or 3Rw, and slice moves such as X[2..=2]. Wide turns are available on 4×4 and larger. You can paste a solution from the solution field.</div>
 
           <div style="height:1px;background:#F1EFEA;margin:14px 0;"></div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">

@@ -96,9 +96,10 @@ Supported notation:
 - counter-clockwise suffix: `'`,
 - half-turn suffix: `2`,
 - wide turns: `Rw` or `3Rw`,
+- slice moves as printed in solutions: `X[2..=2]'` (axis `X`, `Y` or `Z`, 0-based inclusive layer range),
 - lowercase wide-turn aliases such as `r`.
 
-Wide turns are available on 4×4 and larger cubes and are limited to half the cube width. That keeps the fixed face orientation compatible with the supported solver paths. Custom 2×2 sequences are capped at nine moves so the exact bounded search can always search at least as deep as the entered sequence.
+Wide turns are available on 4×4 and larger cubes, up to a whole-cube turn, so solutions copied from the solution field can be pasted back in. The interactive width selector stays limited to half the cube width. Custom 2×2 sequences are capped at nine moves so the exact bounded search can always search at least as deep as the entered sequence; other sizes accept up to 100 moves (3×3) or 30,000 moves (4×4 and larger). The panel is hidden on cubes above 21×21, which have no cubie model or solution notation.
 
 ### Turn faces interactively
 
