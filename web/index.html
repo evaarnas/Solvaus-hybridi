@@ -319,6 +319,8 @@ import init, { CubeLab } from './pkg/cube_wasm.js';
 const CUBIE_RENDER_MAX = 21;
 const MAX_NATIVE_CUBE_SIZE = 1001;
 const FULL_SPEED_TEXTURE_SIZE = 100;
+// Replay-time multiplier at the first texture size; eases down to 1 at FULL_SPEED_TEXTURE_SIZE.
+const TEXTURE_SLOWDOWN_START_MULTIPLIER = 5;
 const ANIMATION_TARGET_FRAMES = 840;
 // Largest cube whose turns are animated; bigger cubes apply moves in instant batches.
 const ANIMATED_TURN_MAX_N = CUBIE_RENDER_MAX;
@@ -858,7 +860,7 @@ class Component extends DCLogic {
     const n = Math.max(firstTexture, this.N || firstTexture);
     // Quadratic ease: the slowdown fades out gradually, so mid sizes stay close to the small-size pace.
     const rampT = (n - firstTexture) / (FULL_SPEED_TEXTURE_SIZE - firstTexture);
-    const sizeRamp = n >= FULL_SPEED_TEXTURE_SIZE ? 1 : 1 + 4 * (1 - rampT * rampT);
+    const sizeRamp = n >= FULL_SPEED_TEXTURE_SIZE ? 1 : 1 + (TEXTURE_SLOWDOWN_START_MULTIPLIER - 1) * (1 - rampT * rampT);
     const dur = (this.phase === 'scrambling' ? 1.3 : 2.8 * sizeRamp) / speedK;
     this.texProg = Math.min(1, this.texProg + dt / dur);
     const solving = this.phase === 'solving';
