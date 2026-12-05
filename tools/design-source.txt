@@ -17,6 +17,7 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;transit
 button:not(:disabled):active{transform:translateY(1px) scale(.96);filter:brightness(.92)}
 @media (hover:none){button:not(:disabled):active{transition-delay:.12s}}
 input[type=range]{cursor:pointer}
+.slider-touch{display:none}
 button:disabled,input:disabled,select:disabled,textarea:disabled{cursor:not-allowed;opacity:.42}
 ::-webkit-scrollbar{width:11px;height:11px}
 ::-webkit-scrollbar-thumb{background:#dad7d0;border-radius:9px;border:3px solid transparent;background-clip:padding-box}
@@ -51,7 +52,8 @@ html.android .cube-viewport > div[style*="bottom:26px"] [data-move],html.android
 html.android .control-rail{gap:10px!important;padding-right:0!important}
 html.android .control-rail > div{padding:14px!important}
 html.android .control-rail button{min-height:44px}
-html.android .control-rail input[type=range]{height:28px!important;touch-action:pan-y}
+html.android .control-rail input[type=range]{height:28px!important}
+html.android .slider-touch{display:block;position:absolute;inset:0;touch-action:pan-y}
 html.android .control-rail input[type=number]{height:40px!important;font-size:16px!important}
 html.android [data-size-note]{font-size:12px!important}
 @media (orientation:landscape){
@@ -150,7 +152,7 @@ html.android [data-size-note]{font-size:12px!important}
           </div>
 
           <div style="display:flex;align-items:center;gap:11px;margin-top:13px;">
-            <input data-nslider aria-label="Cube size" type="range" min="2" max="21" step="1" onChange="{{ onNSlider }}" style="flex:1;accent-color:#161514;height:4px;">
+            <div style="position:relative;flex:1;min-width:0;"><input data-nslider aria-label="Cube size" type="range" min="2" max="21" step="1" onChange="{{ onNSlider }}" style="width:100%;accent-color:#161514;height:4px;"><div data-slider-touch class="slider-touch" aria-hidden="true"></div></div>
             <span data-nval style="font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:500;color:#161514;min-width:64px;text-align:right;">3×3</span>
           </div>
           <div data-size-note style="font-size:11px;color:#66635C;margin-top:9px;line-height:1.45;">Only supported sizes are available. The browser supports 2×2 through the desktop cubie-render limit; large solves may take up to 10 minutes.</div>
@@ -161,7 +163,7 @@ html.android [data-size-note]{font-size:12px!important}
             <span style="font-size:11px;font-weight:600;letter-spacing:.09em;color:#A6A299;">SCRAMBLE DEPTH</span>
             <span data-scramble-val style="font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:500;color:#161514;">20</span>
           </div>
-          <input data-scramble aria-label="Scramble depth" type="range" min="4" max="40" step="1" onChange="{{ onScrambleInput }}" style="width:100%;accent-color:#161514;height:4px;">
+          <div style="position:relative;"><input data-scramble aria-label="Scramble depth" type="range" min="4" max="40" step="1" onChange="{{ onScrambleInput }}" style="width:100%;accent-color:#161514;height:4px;"><div data-slider-touch class="slider-touch" aria-hidden="true"></div></div>
 
           <div style="height:1px;background:#F1EFEA;margin:16px 0;"></div>
 

@@ -14,6 +14,7 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;transit
 button:not(:disabled):active{transform:translateY(1px) scale(.96);filter:brightness(.92)}
 @media (hover:none){button:not(:disabled):active{transition-delay:.12s}}
 input[type=range]{cursor:pointer}
+.slider-touch{display:none}
 button:disabled,input:disabled,select:disabled,textarea:disabled{cursor:not-allowed;opacity:.42}
 ::-webkit-scrollbar{width:11px;height:11px}
 ::-webkit-scrollbar-thumb{background:#dad7d0;border-radius:9px;border:3px solid transparent;background-clip:padding-box}
@@ -48,7 +49,8 @@ html.android .cube-viewport > div[style*="bottom:26px"] [data-move],html.android
 html.android .control-rail{gap:10px!important;padding-right:0!important}
 html.android .control-rail > div{padding:14px!important}
 html.android .control-rail button{min-height:44px}
-html.android .control-rail input[type=range]{height:28px!important;touch-action:pan-y}
+html.android .control-rail input[type=range]{height:28px!important}
+html.android .slider-touch{display:block;position:absolute;inset:0;touch-action:pan-y}
 html.android .control-rail input[type=number]{height:40px!important;font-size:16px!important}
 html.android [data-size-note]{font-size:12px!important}
 @media (orientation:landscape){
@@ -150,7 +152,7 @@ html.android [data-size-note]{font-size:12px!important}
           </div>
 
           <div style="display:flex;align-items:center;gap:11px;margin-top:13px;">
-            <input data-nslider aria-label="Cube size" type="range" min="2" max="21" step="1" data-onchange="onNSlider" style="flex:1;accent-color:#161514;height:4px;">
+            <div style="position:relative;flex:1;min-width:0;"><input data-nslider aria-label="Cube size" type="range" min="2" max="21" step="1" data-onchange="onNSlider" style="width:100%;accent-color:#161514;height:4px;"><div data-slider-touch class="slider-touch" aria-hidden="true"></div></div>
             <span data-nval style="font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:500;color:#161514;min-width:64px;text-align:right;">3×3</span>
           </div>
           <div data-size-note style="font-size:11px;color:#66635C;margin-top:9px;line-height:1.45;">Only supported sizes are available. The browser supports 2×2 through the desktop cubie-render limit; large solves may take up to 10 minutes.</div>
@@ -161,7 +163,7 @@ html.android [data-size-note]{font-size:12px!important}
             <span style="font-size:11px;font-weight:600;letter-spacing:.09em;color:#A6A299;">SCRAMBLE DEPTH</span>
             <span data-scramble-val style="font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:500;color:#161514;">20</span>
           </div>
-          <input data-scramble aria-label="Scramble depth" type="range" min="4" max="40" step="1" data-onchange="onScrambleInput" style="width:100%;accent-color:#161514;height:4px;">
+          <div style="position:relative;"><input data-scramble aria-label="Scramble depth" type="range" min="4" max="40" step="1" data-onchange="onScrambleInput" style="width:100%;accent-color:#161514;height:4px;"><div data-slider-touch class="slider-touch" aria-hidden="true"></div></div>
 
           <div style="height:1px;background:#F1EFEA;margin:16px 0;"></div>
 
@@ -3032,42 +3034,53 @@ class Component extends DCLogic {
     configureSupportedSizes(inst);
     wireCustomScramble(inst);
 
-    // Touch guard for sliders: a touch that lands during/just after a scroll, or that turns into a
-    // vertical scroll, must not change the value (taps on the track otherwise jump it).
     function guardTouchSliders(self){
-      var lastScroll=0, gesture=null, restoring=false;
-      document.addEventListener('scroll',function(){ lastScroll=performance.now(); },true);
-      function isRange(el){ return !!(el&&el.matches&&el.matches('input[type=range]')); }
-      function restore(g){
-        if (g.el.value===g.value) return;
-        restoring=true; g.el.value=g.value;
-        g.el.dispatchEvent(new Event('input',{bubbles:true})); g.el.dispatchEvent(new Event('change',{bubbles:true}));
-        restoring=false;
-      }
-      self.root.addEventListener('touchstart',function(e){
-        if (!isRange(e.target)) return;
-        var t=e.touches[0];
-        gesture={ el:e.target, value:e.target.value, x:t.clientX, y:t.clientY, block:performance.now()-lastScroll<300, scrolled:false };
-        if (gesture.block && e.cancelable) e.preventDefault();
-      },{capture:true,passive:false});
-      self.root.addEventListener('touchmove',function(e){
-        if (!gesture) return;
-        var t=e.touches[0], dx=Math.abs(t.clientX-gesture.x), dy=Math.abs(t.clientY-gesture.y);
-        if (dy>10 && dy>dx) gesture.scrolled=true;
-      },{capture:true,passive:true});
-      function finish(){
+      var lastScroll=-Infinity, gesture=null;
+      document.addEventListener('scroll',function(){
+        lastScroll=performance.now();
+        if (gesture) gesture.blocked=true;
+      },true);
+      self.root.addEventListener('pointerdown',function(e){
+        if (!e.isPrimary || gesture || !e.target.matches('[data-slider-touch]')) return;
+        var slider=e.target.previousElementSibling;
+        if (!slider || slider.disabled) return;
+        var rect=slider.getBoundingClientRect(), min=Number(slider.min), max=Number(slider.max);
+        var fraction=(Number(slider.value)-min)/(max-min);
+        if (getComputedStyle(slider).direction==='rtl') fraction=1-fraction;
+        var track=Math.max(1,rect.width-16), thumbX=rect.left+8+fraction*track;
+        gesture={el:slider, id:e.pointerId, value:slider.value, x:e.clientX, y:e.clientY,
+          thumb:Math.abs(e.clientX-thumbX)<=16,
+          blocked:performance.now()-lastScroll<300, vertical:false};
+      },true);
+      document.addEventListener('pointermove',function(e){
+        if (!gesture || e.pointerId!==gesture.id) return;
+        var dx=Math.abs(e.clientX-gesture.x), dy=Math.abs(e.clientY-gesture.y);
+        if (dy>10 && dy>dx) gesture.vertical=true;
+      },true);
+      document.addEventListener('pointerup',function(e){
+        if (!gesture || e.pointerId!==gesture.id) return;
         var g=gesture; gesture=null;
-        if (g && (g.block||g.scrolled)) restore(g);
-      }
-      self.root.addEventListener('touchend',finish,true);
-      self.root.addEventListener('touchcancel',finish,true);
-      self.root.addEventListener('pointercancel',function(e){ if (e.pointerType==='touch') finish(); },true);
-      ['input','change'].forEach(function(type){
-        self.root.addEventListener(type,function(e){
-          if (restoring || !gesture || !isRange(e.target) || e.target!==gesture.el) return;
-          if (gesture.block || gesture.scrolled){ e.stopImmediatePropagation(); }
-        },true);
-      });
+        var dx=Math.abs(e.clientX-g.x), dy=Math.abs(e.clientY-g.y);
+        if (g.blocked || g.vertical || (dy>10 && dy>dx) || g.el.disabled) return;
+        var rect=g.el.getBoundingClientRect();
+        if (rect.width<=0) return;
+        var min=Number(g.el.min), max=Number(g.el.max), step=Number(g.el.step) || 1;
+        var rtl=getComputedStyle(g.el).direction==='rtl', track=Math.max(1,rect.width-16);
+        var fraction=g.thumb
+          ? (Number(g.value)-min)/(max-min)+(e.clientX-g.x)/track*(rtl?-1:1)
+          : (e.clientX-rect.left-8)/track;
+        if (!g.thumb && rtl) fraction=1-fraction;
+        fraction=Math.max(0,Math.min(1,fraction));
+        var value=Math.max(min,Math.min(max,min+Math.round((fraction*(max-min))/step)*step));
+        g.el.value=String(value);
+        if (g.el.value!==g.value){
+          g.el.dispatchEvent(new Event('input',{bubbles:true}));
+          g.el.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+      },true);
+      document.addEventListener('pointercancel',function(e){
+        if (gesture && e.pointerId===gesture.id) gesture=null;
+      },true);
     }
     guardTouchSliders(inst);
 

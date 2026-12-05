@@ -1643,42 +1643,53 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
     configureSupportedSizes(inst);
     wireCustomScramble(inst);
 
-    // Touch guard for sliders: a touch that lands during/just after a scroll, or that turns into a
-    // vertical scroll, must not change the value (taps on the track otherwise jump it).
     function guardTouchSliders(self){
-      var lastScroll=0, gesture=null, restoring=false;
-      document.addEventListener('scroll',function(){ lastScroll=performance.now(); },true);
-      function isRange(el){ return !!(el&&el.matches&&el.matches('input[type=range]')); }
-      function restore(g){
-        if (g.el.value===g.value) return;
-        restoring=true; g.el.value=g.value;
-        g.el.dispatchEvent(new Event('input',{bubbles:true})); g.el.dispatchEvent(new Event('change',{bubbles:true}));
-        restoring=false;
-      }
-      self.root.addEventListener('touchstart',function(e){
-        if (!isRange(e.target)) return;
-        var t=e.touches[0];
-        gesture={ el:e.target, value:e.target.value, x:t.clientX, y:t.clientY, block:performance.now()-lastScroll<300, scrolled:false };
-        if (gesture.block && e.cancelable) e.preventDefault();
-      },{capture:true,passive:false});
-      self.root.addEventListener('touchmove',function(e){
-        if (!gesture) return;
-        var t=e.touches[0], dx=Math.abs(t.clientX-gesture.x), dy=Math.abs(t.clientY-gesture.y);
-        if (dy>10 && dy>dx) gesture.scrolled=true;
-      },{capture:true,passive:true});
-      function finish(){
+      var lastScroll=-Infinity, gesture=null;
+      document.addEventListener('scroll',function(){
+        lastScroll=performance.now();
+        if (gesture) gesture.blocked=true;
+      },true);
+      self.root.addEventListener('pointerdown',function(e){
+        if (!e.isPrimary || gesture || !e.target.matches('[data-slider-touch]')) return;
+        var slider=e.target.previousElementSibling;
+        if (!slider || slider.disabled) return;
+        var rect=slider.getBoundingClientRect(), min=Number(slider.min), max=Number(slider.max);
+        var fraction=(Number(slider.value)-min)/(max-min);
+        if (getComputedStyle(slider).direction==='rtl') fraction=1-fraction;
+        var track=Math.max(1,rect.width-16), thumbX=rect.left+8+fraction*track;
+        gesture={el:slider, id:e.pointerId, value:slider.value, x:e.clientX, y:e.clientY,
+          thumb:Math.abs(e.clientX-thumbX)<=16,
+          blocked:performance.now()-lastScroll<300, vertical:false};
+      },true);
+      document.addEventListener('pointermove',function(e){
+        if (!gesture || e.pointerId!==gesture.id) return;
+        var dx=Math.abs(e.clientX-gesture.x), dy=Math.abs(e.clientY-gesture.y);
+        if (dy>10 && dy>dx) gesture.vertical=true;
+      },true);
+      document.addEventListener('pointerup',function(e){
+        if (!gesture || e.pointerId!==gesture.id) return;
         var g=gesture; gesture=null;
-        if (g && (g.block||g.scrolled)) restore(g);
-      }
-      self.root.addEventListener('touchend',finish,true);
-      self.root.addEventListener('touchcancel',finish,true);
-      self.root.addEventListener('pointercancel',function(e){ if (e.pointerType==='touch') finish(); },true);
-      ['input','change'].forEach(function(type){
-        self.root.addEventListener(type,function(e){
-          if (restoring || !gesture || !isRange(e.target) || e.target!==gesture.el) return;
-          if (gesture.block || gesture.scrolled){ e.stopImmediatePropagation(); }
-        },true);
-      });
+        var dx=Math.abs(e.clientX-g.x), dy=Math.abs(e.clientY-g.y);
+        if (g.blocked || g.vertical || (dy>10 && dy>dx) || g.el.disabled) return;
+        var rect=g.el.getBoundingClientRect();
+        if (rect.width<=0) return;
+        var min=Number(g.el.min), max=Number(g.el.max), step=Number(g.el.step) || 1;
+        var rtl=getComputedStyle(g.el).direction==='rtl', track=Math.max(1,rect.width-16);
+        var fraction=g.thumb
+          ? (Number(g.value)-min)/(max-min)+(e.clientX-g.x)/track*(rtl?-1:1)
+          : (e.clientX-rect.left-8)/track;
+        if (!g.thumb && rtl) fraction=1-fraction;
+        fraction=Math.max(0,Math.min(1,fraction));
+        var value=Math.max(min,Math.min(max,min+Math.round((fraction*(max-min))/step)*step));
+        g.el.value=String(value);
+        if (g.el.value!==g.value){
+          g.el.dispatchEvent(new Event('input',{bubbles:true}));
+          g.el.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+      },true);
+      document.addEventListener('pointercancel',function(e){
+        if (gesture && e.pointerId===gesture.id) gesture=null;
+      },true);
     }
     guardTouchSliders(inst);
 

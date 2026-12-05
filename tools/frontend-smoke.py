@@ -361,6 +361,45 @@ for (const invalid of [['Rw',3],['5Rw',4],['Q',6],['R '.repeat(10),2],['X[0..=4]
     subprocess.run([shutil.which("node") or "node", "-e", script], check=True)
 
 
+def check_slider_touch_guard(module: str) -> None:
+    """Scroll gestures must not dispatch slider changes or reset cube state."""
+    match = re.search(
+        r"function guardTouchSliders\(self\)\{(?P<body>.*?)\n    \}\n    guardTouchSliders\(inst\);",
+        module,
+        re.DOTALL,
+    )
+    require(match is not None, "slider touch guard missing")
+    script = f"""
+let now=1000;
+const performance={{now:()=>now}};
+class Event {{ constructor(type) {{ this.type=type; }} }}
+const getComputedStyle=()=>({{direction:'ltr'}});
+const handlers={{}}, docHandlers={{}}, events=[];
+const root={{addEventListener:(type,fn)=>handlers[type]=fn}};
+const document={{addEventListener:(type,fn)=>docHandlers[type]=fn}};
+const slider={{value:'3',min:'2',max:'21',step:'1',disabled:false,
+  getBoundingClientRect:()=>({{left:0,width:200}}),
+  dispatchEvent:e=>events.push([e.type,slider.value])}};
+const overlay={{previousElementSibling:slider,matches:s=>s==='[data-slider-touch]'}};
+const guardTouchSliders=function(self) {{{match.group('body')}}};
+guardTouchSliders({{root}});
+const pointer=(x,y)=>({{isPrimary:true,target:overlay,pointerId:1,clientX:x,clientY:y}});
+const down=(x,y)=>handlers.pointerdown(pointer(x,y));
+const move=(x,y)=>docHandlers.pointermove(pointer(x,y));
+const up=(x,y)=>docHandlers.pointerup(pointer(x,y));
+const unchanged=()=>{{ if(slider.value!=='3'||events.length) throw Error('scroll changed slider'); }};
+down(100,50); unchanged(); move(101,20); up(101,20); unchanged();
+down(100,50); docHandlers.pointercancel(pointer(100,50)); unchanged();
+docHandlers.scroll(); down(100,50); up(100,50); unchanged();
+now+=400; down(100,50); docHandlers.scroll(); up(100,50); unchanged();
+now+=400; down(18,50); up(18,50); unchanged();
+down(100,50); unchanged(); up(100,50);
+if(slider.value!=='12'||JSON.stringify(events)!=='[["input","12"],["change","12"]]')
+  throw Error('tap did not commit exactly once');
+"""
+    subprocess.run([shutil.which("node") or "node", "-e", script], check=True)
+
+
 def check_scramble_lifecycle_and_boot_gate(module: str) -> None:
     """Exercise coherent history reset/rebuild and the fail-closed WASM boot gate."""
     clear_match = re.search(
@@ -598,6 +637,7 @@ def main() -> int:
     check_cubie_layer_index(module)
     check_boot_recovery(module)
     check_custom_scramble(module)
+    check_slider_touch_guard(module)
     check_scramble_lifecycle_and_boot_gate(module)
 
     require("d.moves" not in worker, "solver worker must not receive scramble moves")
