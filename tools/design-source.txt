@@ -46,9 +46,10 @@ html.android .cube-viewport [data-stage]{touch-action:none;bottom:48px!important
 html.android .cube-viewport > div[style*="bottom:16px"]{display:none!important}
 html.android .cube-viewport > div[style*="top:14px"]{transform:scale(.62);transform-origin:top right}
 html.android .cube-viewport > div[style*="bottom:26px"]{bottom:8px!important;left:10px!important;right:10px!important;transform:none!important;width:auto!important;box-sizing:border-box;padding:4px 6px 4px 12px!important;gap:8px!important;justify-content:space-between}
-html.android .cube-viewport > div[style*="bottom:26px"] [data-status]{flex:1 1 auto;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;line-height:1.25;font-size:11.5px!important}
-html.android .cube-viewport > div[style*="bottom:26px"] [data-replay-timer]{flex:none;white-space:nowrap}
-html.android .cube-viewport > div[style*="bottom:26px"] [data-move],html.android .cube-viewport > div[style*="bottom:26px"] [data-count]{flex:none;white-space:nowrap}
+html.android .cube-viewport > div[style*="bottom:26px"] [data-status]{flex:1 1 32%;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;white-space:normal;line-height:1.25;font-size:11.5px!important}
+html.android .cube-viewport > div[style*="bottom:26px"] [data-replay-timer]{flex:0 1 auto;min-width:0;max-width:18%;margin-left:0!important}
+html.android .cube-viewport > div[style*="bottom:26px"] [data-move],html.android .cube-viewport > div[style*="bottom:26px"] [data-count]{flex:0 1 auto;min-width:0!important;max-width:38%}
+html.android .cube-viewport > div[style*="bottom:26px"] [data-replay-timer],html.android .cube-viewport > div[style*="bottom:26px"] [data-hud-text]{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;white-space:normal;line-height:1.25}
 html.android .control-rail{gap:10px!important;padding-right:0!important}
 html.android .control-rail > div{padding:14px!important}
 html.android .control-rail button{min-height:44px}
@@ -126,8 +127,8 @@ html.android [data-size-note]{font-size:12px!important}
         <!-- HUD bottom-center -->
         <div style="position:absolute;bottom:26px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:11px;pointer-events:none;background:rgba(255,255,255,.88);backdrop-filter:blur(8px);border:1px solid rgba(20,20,18,.07);border-radius:24px;padding:6px 7px 6px 15px;box-shadow:0 8px 22px -12px rgba(20,20,18,.3);">
           <span data-status role="status" aria-live="polite" style="font-size:12.5px;color:#6E6A61;">Solved — scramble to begin</span>
-          <span data-move style="font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:600;color:#161514;min-width:30px;text-align:center;display:none;"></span>
-          <span data-count style="font-family:'JetBrains Mono',monospace;font-size:12px;color:#fff;background:#161514;padding:6px 11px;border-radius:18px;display:none;">0 / 0</span>
+          <span data-move style="font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:600;color:#161514;min-width:30px;text-align:center;display:none;"><span data-hud-text></span></span>
+          <span data-count style="font-family:'JetBrains Mono',monospace;font-size:12px;color:#fff;background:#161514;padding:6px 11px;border-radius:18px;display:none;"><span data-hud-text>0 / 0</span></span>
         </div>
 
         <!-- solve progress bar -->
@@ -427,6 +428,8 @@ class Component extends DCLogic {
       status: this.q('[data-status]'),
       count: this.q('[data-count]'),
       move: this.q('[data-move]'),
+      countText: this.q('[data-count] [data-hud-text]'),
+      moveText: this.q('[data-move] [data-hud-text]'),
       progress: this.q('[data-progress]'),
       nBadge: this.q('[data-n-badge]'),
       pieces: this.q('[data-pieces]'),
@@ -906,7 +909,7 @@ class Component extends DCLogic {
           this.setReplayPct(0);
         }
       } else this.setSolvedPct(frac);
-      this.ui.count.textContent = `${this.movesDone.toLocaleString()} / ${this.totalMoves.toLocaleString()}`;
+      this.ui.countText.textContent = `${this.movesDone.toLocaleString()} / ${this.totalMoves.toLocaleString()}`;
       this.ui.move.style.display = 'none';
       const winnerIsGullicube = this.realWinner === 'gullicube';
       const verifiedLane = this.lanes[winnerIsGullicube ? 'beam' : 'det'];
@@ -942,7 +945,7 @@ class Component extends DCLogic {
     const est = this.totalMoves || 1;
     this.movesDone = Math.floor(this.texProg * est);
     this.setSolvedPct(frac);
-    this.ui.count.textContent = `≈ ${this.movesDone.toLocaleString()} / ${est.toLocaleString()}`;
+    this.ui.countText.textContent = `≈ ${this.movesDone.toLocaleString()} / ${est.toLocaleString()}`;
     this.ui.move.style.display = 'none';
     if (solving) { this.updateLanes(this.texProg); this.ui.status.textContent = 'Solving · reduction sweep'; }
     else this.ui.status.textContent = 'Scrambling';
@@ -1201,16 +1204,16 @@ class Component extends DCLogic {
     const frac = this.totalMoves ? (this.movesDone + partial) / this.totalMoves : 0;
     if (this.phase === 'scrambling') {
       this.setSolvedPct(1 - frac);
-      this.ui.count.textContent = `${this.movesDone} / ${this.totalMoves}`;
+      this.ui.countText.textContent = `${this.movesDone} / ${this.totalMoves}`;
       const cur = this.queue[0] || this.activeMove?.m;
-      if (cur) { this.ui.status.textContent = 'Scrambling'; this.ui.move.textContent = this.notation(cur); this.ui.move.style.display = 'inline-block'; }
+      if (cur) { this.ui.status.textContent = 'Scrambling'; this.ui.moveText.textContent = this.notation(cur); this.ui.move.style.display = 'inline-block'; }
     } else if (this.phase === 'solving') {
       this.solveProgress = frac;
       this.setSolvedPct(frac);
-      this.ui.count.textContent = `${this.movesDone} / ${this.totalMoves}`;
+      this.ui.countText.textContent = `${this.movesDone} / ${this.totalMoves}`;
       this.updateLanes(frac);
       const cur = this.queue[0] || this.activeMove?.m;
-      if (cur) { this.ui.status.textContent = 'Solving'; this.ui.move.textContent = this.notation(cur); this.ui.move.style.display = 'inline-block'; }
+      if (cur) { this.ui.status.textContent = 'Solving'; this.ui.moveText.textContent = this.notation(cur); this.ui.move.style.display = 'inline-block'; }
     }
   }
 
