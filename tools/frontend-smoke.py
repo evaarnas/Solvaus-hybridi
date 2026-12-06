@@ -334,17 +334,23 @@ def check_custom_scramble(module: str) -> None:
         re.DOTALL,
     )
     parse_match = re.search(
-        r"function parseCustomAlgorithm\(text, n\)\{(?P<body>.*?)\n    \}\n    function clearScrambleHistory",
+        r"function parseCustomAlgorithm\(text, n, solutionMoveCount\)\{(?P<body>.*?)\n    \}\n    function clearScrambleHistory",
+        module,
+        re.DOTALL,
+    )
+    use_solution_match = re.search(
+        r"if\(useSolution\) useSolution\.addEventListener\('click',function\(\)\{(?P<body>.*?)\n      \}\);",
         module,
         re.DOTALL,
     )
     require(format_match is not None, "custom notation formatter missing")
     require(make_match is not None, "interactive face-turn mapper missing")
     require(parse_match is not None, "custom algorithm parser missing")
+    require(use_solution_match is not None, "use last solution handler missing")
     script = f"""
 const formatFaceTurn=function(face,width,amount) {{{format_match.group('body')}}};
 const makeFaceTurn=function(face,width,amount,n) {{{make_match.group('body')}}};
-const parseCustomAlgorithm=function(text,n) {{{parse_match.group('body')}}};
+const parseCustomAlgorithm=function(text,n,solutionMoveCount) {{{parse_match.group('body')}}};
 const parsed=parseCustomAlgorithm("R U R' U' Rw2 F2 3Rw",6);
 if (parsed.groups.map(g=>g.notation).join(' ')!=="R U R' U' Rw2 F2 3Rw") throw new Error('notation was not normalized');
 if (parsed.moves.length!==13) throw new Error('wide/half turns expanded incorrectly');
@@ -357,6 +363,22 @@ for (const invalid of [['Rw',3],['5Rw',4],['Q',6],['R '.repeat(10),2],['X[0..=4]
   let failed=false; try {{ parseCustomAlgorithm(invalid[0],invalid[1]); }} catch(e) {{ failed=true; }}
   if (!failed) throw new Error('invalid/unsupported custom notation was accepted: '+invalid[0]);
 }}
+const longSolution='R '.repeat(30001).trim();
+let limited=false; try {{ parseCustomAlgorithm(longSolution,4); }} catch(e) {{ limited=true; }}
+if (!limited) throw new Error('ordinary custom scramble limit was bypassed');
+const longParsed=parseCustomAlgorithm(longSolution,4,30001);
+if (longParsed.groups.length!==30001 || longParsed.moves.length!==30001)
+  throw new Error('long last solution was not parsed fully');
+const input={{value:'old'}}, self={{busy:false,_solvePending:false,hasSolution:true,
+  realNotation:['R',"X[2..=2]'"],root:{{querySelector:()=>input}}}};
+const setCustomError=()=>{{}};
+const useSolution=function() {{{use_solution_match.group('body')}}};
+useSolution();
+if(input.value!=="R X[2..=2]'") throw new Error('last solution was not copied into the input');
+self.hasSolution=false; input.value='old'; useSolution();
+if(input.value!=="R X[2..=2]'") throw new Error('cancelled replay lost the available solution');
+self._solvePending=true; input.value='unchanged'; useSolution();
+if(input.value!=='unchanged') throw new Error('last solution was loaded during solving');
 """
     subprocess.run([shutil.which("node") or "node", "-e", script], check=True)
 

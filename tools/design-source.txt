@@ -270,6 +270,7 @@ html.android [data-size-note]{font-size:12px!important}
           <label for="custom-algorithm" style="display:block;font-size:10.5px;font-weight:600;color:#6E6A61;margin-bottom:6px;">MOVE NOTATION</label>
           <textarea id="custom-algorithm" data-alg-input rows="2" spellcheck="false" aria-describedby="custom-algorithm-help custom-algorithm-error" placeholder="R U R' U'  ·  3Rw2 F2" style="width:100%;resize:vertical;min-height:58px;border:1px solid #DEDAD2;border-radius:11px;padding:10px 11px;background:#FBFBF9;color:#1A1A18;font-family:'JetBrains Mono',monospace;font-size:12px;line-height:1.5;"></textarea>
           <div id="custom-algorithm-error" data-alg-error role="alert" style="display:none;margin-top:7px;color:#A23B3B;font-size:11px;line-height:1.4;"></div>
+          <button type="button" data-alg-use-solution disabled style="width:100%;height:36px;margin-top:8px;border-radius:10px;border:1px solid #E4E1DA;color:#6E6A61;font-size:12px;font-weight:500;">Use last solution</button>
           <div style="display:flex;gap:8px;margin-top:9px;">
             <button type="button" data-alg-apply style="flex:1;height:36px;border-radius:10px;background:#161514;color:#fff;font-size:12px;font-weight:600;">Apply from solved</button>
             <button type="button" data-alg-clear style="height:36px;padding:0 12px;border-radius:10px;border:1px solid #E4E1DA;color:#6E6A61;font-size:12px;font-weight:500;">Clear</button>

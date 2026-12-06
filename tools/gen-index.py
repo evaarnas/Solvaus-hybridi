@@ -283,11 +283,11 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       for (var r=0;r<repeats;r++) for (var layer=start;layer<=end;layer++) moves.push({axis:axis,layer:layer,dir:dir});
       return { notation:formatFaceTurn(face,width,amount), face:face, width:width, amount:amount, moves:moves };
     }
-    function parseCustomAlgorithm(text, n){
+    function parseCustomAlgorithm(text, n, solutionMoveCount){
       text=String(text||'').replace(/[’‘]/g,"'").replace(/,/g,' ').trim();
       if (!text) throw new Error('Enter at least one move, for example R U R\' U\'.');
       var tokens=text.split(/\s+/).filter(Boolean);
-      var maxTokens=n===2 ? 9 : (n>=4 ? 30000 : 100);
+      var maxTokens=n===2 ? 9 : Math.max(n>=4 ? 30000 : 100, solutionMoveCount||0);
       if (tokens.length > maxTokens) throw new Error(n===2 ? '2×2 custom scrambles are limited to 9 moves so the exact solver can always search deeply enough.' : 'Custom scrambles are limited to '+maxTokens.toLocaleString()+' moves.');
       var groups=[];
       tokens.forEach(function(token,index){
@@ -312,7 +312,9 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
         var amount=suffix.indexOf('2')>=0 ? 2 : suffix.indexOf("'")>=0 ? -1 : 1;
         groups.push(makeFaceTurn(rawFace.toUpperCase(),width,amount,n));
       });
-      return { groups:groups, moves:groups.reduce(function(all,g){ return all.concat(g.moves); },[]) };
+      var moves=[];
+      groups.forEach(function(g){ g.moves.forEach(function(move){ moves.push(move); }); });
+      return { groups:groups, moves:moves };
     }
     function clearScrambleHistory(self, clearInput){
       self.lastScramble=[]; self.lastSolution=[]; self._manualGroups=[]; self._customBaseNotation='';
@@ -1351,7 +1353,7 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
     // each time and know nothing about solving; this runs after them and only adds locks.
     var LOCK_ONLY = '[data-act-scramble],[data-act-replay],[data-act-reset],[data-inc],[data-dec],' +
       '[data-nslider],[data-n-input],[data-turn-width],[data-turn-face],[data-turn-amount],[data-turn-undo],' +
-      '[data-alg-input],[data-alg-apply],[data-alg-clear]';
+      '[data-alg-input],[data-alg-apply],[data-alg-clear],[data-alg-use-solution],[data-copy]';
     var LOCK_OWNED = '[data-scramble],[data-solver-select],[data-competition-mode],[data-gullicube-fast]';
     function updateSolveButtons(self){
       var solving = !!self._solvePending || (self.busy && self.phase === 'solving');
@@ -1502,6 +1504,13 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       // Texture-mode cubes have no cubie model or solution notation, so custom scrambles don't apply.
       var panel=self.root.querySelector('[data-custom-scramble]');
       if (panel) panel.style.display=n>CUBIE_RENDER_MAX?'none':'';
+      var copy=self.root.querySelector('[data-copy]');
+      var useSolution=self.root.querySelector('[data-alg-use-solution]');
+      var noNotation=!self.realNotation||!self.realNotation.length;
+      if (copy) copy.disabled=noNotation;
+      if (useSolution){
+        useSolution.disabled=noNotation;
+      }
       var width=self.root.querySelector('[data-turn-width]');
       if (width){
         var previous=Math.max(1,Math.min(Number(width.value)||1,n>=4?Math.floor(n/2):1));
@@ -1539,6 +1548,10 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       var inc=self.root.querySelector('[data-inc]'); if(inc) inc.disabled=n>=SOLVE_MAX_N;
       var dec=self.root.querySelector('[data-dec]'); if(dec) dec.disabled=n<=2;
       updateSolveButtons(self);   // re-apply solve locks on top of the idle state
+      if (copy) copy.setAttribute('aria-disabled',String(copy.disabled));
+      if (panel) panel.querySelectorAll('button,input,textarea,select').forEach(function(el){
+        el.setAttribute('aria-disabled',String(el.disabled));
+      });
     }
     function commitCustomState(self, label){
       var solved=false;
@@ -1560,7 +1573,10 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
     function applyCustomAlgorithm(self){
       if (self.busy||self._solvePending) return;
       var input=self.root.querySelector('[data-alg-input]'), parsed;
-      try { parsed=parseCustomAlgorithm(input?input.value:'',self.n); }
+      var text=input?input.value:'';
+      var solutionMoveCount=self.realNotation && text===self.realNotation.join(' ')
+        ? self.realNotation.length : 0;
+      try { parsed=parseCustomAlgorithm(text,self.n,solutionMoveCount); }
       catch(error){ setCustomError(self,String(error&&error.message||error)); return; }
       setCustomError(self,'');
       self.resetSolved(true);
@@ -1632,6 +1648,12 @@ WIRE = r'''  // ===== wire the real Rust solver (WASM) into the design =====
       }
       var apply=self.root.querySelector('[data-alg-apply]'); if(apply) apply.addEventListener('click',function(){applyCustomAlgorithm(self);});
       var clear=self.root.querySelector('[data-alg-clear]'); if(clear) clear.addEventListener('click',function(){ var input=self.root.querySelector('[data-alg-input]');if(input)input.value='';setCustomError(self,'');self.resetSolved(); });
+      var useSolution=self.root.querySelector('[data-alg-use-solution]');
+      if(useSolution) useSolution.addEventListener('click',function(){
+        if (self.busy||self._solvePending||!self.realNotation||!self.realNotation.length) return;
+        var input=self.root.querySelector('[data-alg-input]');
+        if (input){ input.value=self.realNotation.join(' '); setCustomError(self,''); }
+      });
       var input=self.root.querySelector('[data-alg-input]'); if(input) input.addEventListener('keydown',function(e){if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();applyCustomAlgorithm(self);}});
       self.root.querySelectorAll('[data-turn-amount]').forEach(function(button){button.addEventListener('click',function(){self._turnAmount=Number(button.dataset.turnAmount);refreshCustomScramble(self);});});
       self.root.querySelectorAll('[data-turn-face]').forEach(function(button){button.addEventListener('click',function(){applyInteractiveTurn(self,button.dataset.turnFace);});});
@@ -1936,7 +1958,7 @@ BOOT = r'''  function bindAndMount(){
     inst._solverReady=false; inst._solverLoadMessage='Loading solver…';
     const blocked=function(){ if(inst.ui&&inst.ui.status)inst.ui.status.textContent=inst._solverLoadMessage; };
     inst.solve=blocked; inst.scramble=blocked; inst.replay=blocked; inst.setN=blocked;
-    const selector='[data-act-solve],[data-act-scramble],[data-act-replay],[data-inc],[data-dec],[data-nslider],[data-n-input],[data-alg-input],[data-alg-apply],[data-alg-clear],[data-turn-width],[data-turn-amount],[data-turn-face],[data-turn-undo]';
+    const selector='[data-act-solve],[data-act-scramble],[data-act-replay],[data-inc],[data-dec],[data-nslider],[data-n-input],[data-alg-input],[data-alg-apply],[data-alg-clear],[data-alg-use-solution],[data-turn-width],[data-turn-amount],[data-turn-face],[data-turn-undo]';
     inst.root.querySelectorAll(selector).forEach(function(el){el.disabled=true;el.setAttribute('aria-disabled','true');});
     blocked();
     return {
