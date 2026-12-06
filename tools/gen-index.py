@@ -1967,9 +1967,33 @@ BOOT = r'''  function bindAndMount(){
       enableControls:function(){inst.root.querySelectorAll(selector).forEach(function(el){el.disabled=false;el.removeAttribute('aria-disabled');});}
     };
   }
+  // Wrapped HUD text keeps its container at the full available width; shrink it to the widest line.
+  function installHudFit(inst){
+    var pill = inst.ui && inst.ui.status && inst.ui.status.parentElement;
+    if (!pill || !window.MutationObserver) return;
+    var queued = false;
+    function fit(){
+      queued = false;
+      var android = document.documentElement.classList.contains('android');
+      pill.querySelectorAll('[data-hud-text],[data-replay-timer]').forEach(function(el){
+        el.style.width = '';
+        if (!android || !el.offsetParent) return;
+        var range = document.createRange();
+        range.selectNodeContents(el);
+        var rects = range.getClientRects(), left = Infinity, right = -Infinity;
+        for (var i = 0; i < rects.length; i++){ left = Math.min(left, rects[i].left); right = Math.max(right, rects[i].right); }
+        var lh = parseFloat(getComputedStyle(el).lineHeight) || 16;
+        if (right > left && el.getBoundingClientRect().height > lh * 1.5) el.style.width = Math.ceil(right - left) + 'px';
+      });
+    }
+    new MutationObserver(function(){ if (!queued){ queued = true; requestAnimationFrame(fit); } })
+      .observe(pill, {childList:true, characterData:true, subtree:true});
+    window.addEventListener('resize', function(){ if (!queued){ queued = true; requestAnimationFrame(fit); } });
+  }
   async function boot(){
     const inst = bindAndMount();
     window.__cubeLab = inst;
+    installHudFit(inst);
     const gate=lockUntilSolverReady(inst);
     try {
       await init();

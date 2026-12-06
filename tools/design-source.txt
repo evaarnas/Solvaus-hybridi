@@ -46,6 +46,7 @@ html.android .cube-viewport [data-stage]{touch-action:none;bottom:48px!important
 html.android .cube-viewport > div[style*="bottom:16px"]{display:none!important}
 html.android .cube-viewport > div[style*="top:14px"]{transform:scale(.62);transform-origin:top right}
 html.android .cube-viewport > div[style*="bottom:26px"]{bottom:8px!important;left:10px!important;right:10px!important;transform:none!important;width:auto!important;box-sizing:border-box;padding:4px 6px 4px 12px!important;gap:8px!important;justify-content:space-between}
+.cube-viewport > div[style*="bottom:26px"] [data-replay-timer],.cube-viewport > div[style*="bottom:26px"] [data-move],.cube-viewport > div[style*="bottom:26px"] [data-count]{white-space:nowrap;flex:none}
 html.android .cube-viewport > div[style*="bottom:26px"] [data-status]{flex:1 1 32%;min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;overflow-wrap:anywhere;white-space:normal;line-height:1.25;font-size:11.5px!important}
 html.android .cube-viewport > div[style*="bottom:26px"] [data-replay-timer]{flex:0 1 auto;min-width:0;max-width:18%;margin-left:0!important}
 html.android .cube-viewport > div[style*="bottom:26px"] [data-move],html.android .cube-viewport > div[style*="bottom:26px"] [data-count]{flex:0 1 auto;min-width:0!important;max-width:38%}
