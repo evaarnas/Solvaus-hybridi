@@ -6,8 +6,9 @@ The desktop Tauri shell also builds for Android (Tauri 2 mobile). The WebView lo
 - **Solvers:** [RCube](https://github.com/ShellPuppy/RCube) is compiled by the NDK and works natively. [Gullicube](https://github.com/rokicki/gullicube/) is compiled by `build.rs`
   into `libgullicube.so` (an executable placed in `gen/android/app/src/main/jniLibs/<abi>/`, the only
   location Android lets apps run files from); its data tables are embedded in the app and unpacked to
-  private storage on first use. The CI workflow enables `useLegacyPackaging` for native libraries so
-  the executable is extracted to disk. Gullicube needs a 64-bit target (`__int128`), so it is
+  private storage on first use. `configure-android.py` enables `useLegacyPackaging` so the executable
+  is extracted to disk, and checks universal and arm64 app bundles for the arm64 Gullicube executable.
+  Gullicube needs a 64-bit target (`__int128`), so it is
   available on arm64 phones but shows as "not installed" in the 32-bit armv7 build. It can need about
   3 GB of RAM, so on phones only small and medium cubes are likely to finish; Android may stop the
   process on larger ones.
@@ -41,7 +42,9 @@ The desktop Tauri shell also builds for Android (Tauri 2 mobile). The WebView lo
   generating `gen/android`, it starts `cargo tauri android dev --open`; keep that terminal window
   running while Android Studio builds. The generated Gradle Rust tasks call back to the Tauri CLI
   for build options, so opening `gen/android` directly does not start that options server. The
-  script does not build an AAB.
+  script does not build an AAB. Re-run it after regenerating the Android project; builds of an AAB
+  fail if the arm64 Gullicube executable is missing. Test the resulting Play-delivered app on an
+  arm64 device, since the bundle check alone does not establish that the solver runs.
 
   ```sh
   cargo tauri android build --features custom-protocol --aab --target aarch64 --target armv7

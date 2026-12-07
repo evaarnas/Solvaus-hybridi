@@ -51,6 +51,29 @@ class MainActivity : TauriActivity() {
 }
 '''
 
+GULLICUBE_BUNDLE_CHECK = '''
+// Check the actual bundle produced by Android Studio or the Tauri CLI.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        if (variant.productFlavors.any { it.second in listOf("arm", "x86", "x86_64") }) return@onVariants
+        val bundle = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.BUNDLE)
+        val bundleTask = "bundle" + variant.name.replaceFirstChar { it.uppercase() }
+        tasks.matching { it.name == bundleTask }.configureEach {
+            doLast {
+                val file = bundle.get().asFile
+                ZipFile(file).use { zip ->
+                    val entry = zip.getEntry("base/lib/arm64-v8a/libgullicube.so")
+                    check(entry != null && entry.size > 0) {
+                        "Gullicube is missing from $file; check the Android Rust build warnings."
+                    }
+                }
+                logger.lifecycle("Verified arm64 Gullicube in $file")
+            }
+        }
+    }
+}
+'''
+
 
 def fix_build_task_package() -> None:
     if not BUILD_TASK.is_file():
@@ -214,6 +237,32 @@ def sync_version() -> None:
     print(f"Synced Android versionName={version_name}, versionCode={version_code}")
 
 
+def configure_gullicube(gradle: str) -> str:
+    assignment = re.compile(r'\buseLegacyPackaging\s*=\s*(true|false)\b')
+    if len(re.findall(r'\buseLegacyPackaging\s*=', gradle)) != len(assignment.findall(gradle)):
+        raise SystemExit(f"Unrecognized native library packaging setting in {APP_GRADLE}")
+    if assignment.search(gradle):
+        gradle = assignment.sub("useLegacyPackaging = true", gradle)
+    else:
+        android_block = re.compile(r'(?m)^android\s*\{')
+        gradle, replaced = android_block.subn(
+            'android {\n    packaging { jniLibs { useLegacyPackaging = true } }',
+            gradle,
+            count=1,
+        )
+        if replaced != 1:
+            raise SystemExit(f"Could not find the Android block in {APP_GRADLE}")
+
+    marker = "// Check the actual bundle produced by Android Studio or the Tauri CLI."
+    if "import java.util.zip.ZipFile" not in gradle:
+        gradle = "import java.util.zip.ZipFile\n" + gradle
+    if marker not in gradle:
+        gradle = gradle.rstrip() + "\n" + GULLICUBE_BUNDLE_CHECK
+    elif GULLICUBE_BUNDLE_CHECK.strip() not in gradle:
+        raise SystemExit(f"Unrecognized Gullicube bundle check in {APP_GRADLE}")
+    return gradle
+
+
 def configure_display() -> None:
     if not MANIFEST.is_file():
         raise SystemExit(f"Generated Android manifest not found: {MANIFEST}")
@@ -224,7 +273,7 @@ def configure_display() -> None:
 
     if not APP_GRADLE.is_file():
         raise SystemExit(f"Generated Android application Gradle file not found: {APP_GRADLE}")
-    gradle = APP_GRADLE.read_text(encoding="utf-8")
+    gradle = configure_gullicube(APP_GRADLE.read_text(encoding="utf-8"))
     activity_dependency = re.compile(r'androidx\.activity:activity-ktx:[^"\)]+')
     gradle, replaced = activity_dependency.subn("androidx.activity:activity-ktx:1.13.0", gradle)
     if replaced != 1:
