@@ -40,7 +40,7 @@ fn candidate_dirs() -> Vec<PathBuf> {
             // Tauri resource locations: macOS .app and Linux deb/Flatpak.
             if let Some(parent) = dir.parent() {
                 starts.push(parent.join("Resources"));
-                starts.push(parent.join("lib").join("cube-solver"));
+                starts.push(parent.join("lib").join("solvaus-hybridi"));
             }
         }
     }
@@ -111,7 +111,7 @@ mod android {
         let lib = maps
             .lines()
             .filter_map(|line| line.split_whitespace().last())
-            .find(|path| path.ends_with("/libcube_solver_lib.so"))?;
+            .find(|path| path.ends_with("/libsolvaus_hybridi_lib.so"))?;
         let exe = PathBuf::from(lib).with_file_name("libgullicube.so");
         exe.is_file().then_some(exe)
     }

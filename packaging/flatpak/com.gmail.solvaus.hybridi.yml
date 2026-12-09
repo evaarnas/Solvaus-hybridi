@@ -2,14 +2,14 @@ app-id: com.gmail.solvaus.hybridi
 runtime: org.gnome.Platform
 runtime-version: '50'
 sdk: org.gnome.Sdk
-command: cube-solver
+command: solvaus-hybridi
 finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --share=ipc
   - --device=dri
 modules:
-  - name: cube-solver
+  - name: solvaus-hybridi
     buildsystem: simple
     sources:
       - type: file
@@ -21,12 +21,12 @@ modules:
         path: com.gmail.solvaus.hybridi.metainfo.xml
     build-commands:
       - mkdir deb-extract && cd deb-extract && ar -x ../app.deb && tar -xf data.tar.*
-      - install -Dm755 deb-extract/usr/bin/cube-solver /app/bin/cube-solver
-      - if test -d deb-extract/usr/lib/cube-solver; then mkdir -p /app/lib/cube-solver; cp -a deb-extract/usr/lib/cube-solver/. /app/lib/cube-solver/; fi
+      - install -Dm755 deb-extract/usr/bin/solvaus-hybridi /app/bin/solvaus-hybridi
+      - if test -d deb-extract/usr/lib/solvaus-hybridi; then mkdir -p /app/lib/solvaus-hybridi; cp -a deb-extract/usr/lib/solvaus-hybridi/. /app/lib/solvaus-hybridi/; fi
       - |
           desktop="$(find deb-extract/usr/share/applications -maxdepth 1 -type f -name '*.desktop' -print -quit)"
           test -n "$desktop"
-          sed -i 's/^Exec=.*/Exec=cube-solver/; s/^Icon=.*/Icon=com.gmail.solvaus.hybridi/' "$desktop"
+          sed -i 's/^Exec=.*/Exec=solvaus-hybridi/; s/^Icon=.*/Icon=com.gmail.solvaus.hybridi/' "$desktop"
           install -Dm644 "$desktop" /app/share/applications/com.gmail.solvaus.hybridi.desktop
       - |
           for icon in $(find deb-extract/usr/share/icons/hicolor -type f -name '*.png'); do

@@ -9,8 +9,8 @@
 
 use crate::scene::{self, ViewAngles};
 use cube_core::{CubeState, Move, StickerCube};
-use cube_solver::face_turn_move_set;
 use eframe::egui;
+use solvaus_hybridi::face_turn_move_set;
 
 /// Tiny deterministic RNG (xorshift64*) so the grid needs no extra dependency
 /// and stays reproducible per seed.

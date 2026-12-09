@@ -748,29 +748,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "cube_solver"
-version = "0.2.26"
-dependencies = [
- "crossbeam-channel",
- "cube_core",
- "rand 0.8.6",
- "rand_chacha 0.3.1",
- "rayon",
- "serde",
- "serde_json",
- "web-time",
-]
-
-[[package]]
 name = "cube_wasm"
 version = "0.2.26"
 dependencies = [
  "console_error_panic_hook",
  "cube_core",
- "cube_solver",
  "getrandom 0.2.17",
  "serde",
  "serde_json",
+ "solvaus_hybridi",
  "wasm-bindgen",
 ]
 
@@ -1479,9 +1465,9 @@ name = "headless_solver"
 version = "0.1.0"
 dependencies = [
  "cube_core",
- "cube_solver",
  "rand 0.9.4",
  "serde_json",
+ "solvaus_hybridi",
 ]
 
 [[package]]
@@ -3039,15 +3025,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "solvaus_hybridi"
+version = "0.2.26"
+dependencies = [
+ "crossbeam-channel",
+ "cube_core",
+ "rand 0.8.6",
+ "rand_chacha 0.3.1",
+ "rayon",
+ "serde",
+ "serde_json",
+ "web-time",
+]
+
+[[package]]
 name = "solver_lab_app"
 version = "0.2.26"
 dependencies = [
  "cube_core",
- "cube_solver",
  "directories",
  "eframe",
  "egui",
  "serde_json",
+ "solvaus_hybridi",
  "solver_store",
 ]
 
@@ -3056,10 +3056,10 @@ name = "solver_store"
 version = "0.2.26"
 dependencies = [
  "cube_core",
- "cube_solver",
  "rusqlite",
  "serde",
  "serde_json",
+ "solvaus_hybridi",
  "thiserror 1.0.69",
 ]
 

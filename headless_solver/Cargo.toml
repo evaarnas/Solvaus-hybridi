@@ -8,6 +8,6 @@ workspace = true
 
 [dependencies]
 cube_core = { path = "../crates/cube_core" }
-cube_solver = { path = "../crates/cube_solver", features = ["reduction"] }
+solvaus_hybridi = { path = "../crates/solvaus_hybridi", features = ["reduction"] }
 serde_json = "1"
 rand = "0.9"

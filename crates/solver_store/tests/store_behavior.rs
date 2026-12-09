@@ -1,5 +1,5 @@
 use cube_core::CubeSize;
-use cube_solver::SolutionCandidate;
+use solvaus_hybridi::SolutionCandidate;
 use solver_store::{SolveRecord, SolveStore};
 
 #[test]

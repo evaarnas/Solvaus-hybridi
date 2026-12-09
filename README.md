@@ -137,7 +137,7 @@ This is an implementation fairness boundary—not a cryptographic proof—but it
 flowchart LR
     UI[Three.js Studio] -->|2×2–21×21 sticker state| Worker[WASM Web Worker]
     UI -->|desktop 4×4–1001×1001 sticker state| Tauri[Tauri native command]
-    Worker --> Core[cube_core + cube_solver]
+    Worker --> Core[cube_core + solvaus_hybridi]
     Tauri --> RCube[RCube C++ engine]
     Tauri -->|child process| Gulli[Gullicube C++ solver]
     Gulli -->|move sequence| Core
@@ -149,7 +149,7 @@ flowchart LR
 | Path | Responsibility |
 |---|---|
 | `crates/cube_core` | Sticker cube, legal face/wide/slice turns, scramble primitives |
-| `crates/cube_solver` | Two-phase 3×3, bounded 2×2 strategies, EC workers, browser deterministic reduction |
+| `crates/solvaus_hybridi` | Two-phase 3×3, bounded 2×2 strategies, EC workers, browser deterministic reduction |
 | `crates/cube_wasm` | WASM bridge and browser sticker-only solve boundary |
 | `src-tauri/rcube` | [RCube](https://github.com/ShellPuppy/RCube) C++ engine and sticker/move bridge |
 | `src-tauri/gullicube` | Vendored Gullicube C++ solver, run as a child process (optional) |

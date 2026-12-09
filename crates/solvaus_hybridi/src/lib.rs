@@ -13,7 +13,7 @@ use std::thread;
 use std::time::Duration;
 use web_time::Instant;
 
-// Experimental N×N reduction solver. It is opt-in for direct cube_solver users;
+// Experimental N×N reduction solver. It is opt-in for direct solvaus_hybridi users;
 // the cube_wasm frontend enables the feature for its replay-verified 4×4–11×11 path.
 #[cfg(feature = "reduction")]
 pub mod reduction;

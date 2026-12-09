@@ -8,7 +8,7 @@ workspace = true
 
 [dependencies]
 cube_core = { path = "../cube_core" }
-cube_solver = { path = "../cube_solver" }
+solvaus_hybridi = { path = "../solvaus_hybridi" }
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true

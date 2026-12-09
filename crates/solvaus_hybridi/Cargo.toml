@@ -1,5 +1,5 @@
 [package]
-name = "cube_solver"
+name = "solvaus_hybridi"
 edition.workspace = true
 version.workspace = true
 

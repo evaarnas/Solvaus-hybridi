@@ -100,7 +100,7 @@ A single-file Flatpak contains the application, not the GNOME runtime. Its embed
 
 - NSIS setup executable explicitly reports `NotSigned`,
 - installer can be inspected by 7-Zip,
-- silent installation contains an x86_64 `cube-solver.exe` with the expected version,
+- silent installation contains an x86_64 `solvaus-hybridi.exe` with the expected version,
 - installed application startup.
 
 ### Android

@@ -474,18 +474,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "52560adf09603e58c9a7ee1fe1dcb95a16927b17c127f0ac02d6e768a0e25bc1"
 
 [[package]]
-name = "cube-solver"
-version = "0.2.26"
-dependencies = [
- "cc",
- "cube_core",
- "cube_wasm",
- "serde_json",
- "tauri",
- "tauri-build",
-]
-
-[[package]]
 name = "cube_core"
 version = "0.2.26"
 dependencies = [
@@ -496,28 +484,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "cube_solver"
-version = "0.2.26"
-dependencies = [
- "crossbeam-channel",
- "cube_core",
- "rand",
- "rand_chacha",
- "serde",
- "serde_json",
- "web-time",
-]
-
-[[package]]
 name = "cube_wasm"
 version = "0.2.26"
 dependencies = [
  "console_error_panic_hook",
  "cube_core",
- "cube_solver",
  "getrandom 0.2.17",
  "serde",
  "serde_json",
+ "solvaus_hybridi",
  "wasm-bindgen",
 ]
 
@@ -2840,6 +2815,31 @@ dependencies = [
  "wasm-bindgen",
  "web-sys",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "solvaus-hybridi"
+version = "0.2.26"
+dependencies = [
+ "cc",
+ "cube_core",
+ "cube_wasm",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+]
+
+[[package]]
+name = "solvaus_hybridi"
+version = "0.2.26"
+dependencies = [
+ "crossbeam-channel",
+ "cube_core",
+ "rand",
+ "rand_chacha",
+ "serde",
+ "serde_json",
+ "web-time",
 ]
 
 [[package]]

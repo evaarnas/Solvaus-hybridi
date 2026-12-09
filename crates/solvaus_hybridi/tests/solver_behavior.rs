@@ -1,5 +1,5 @@
 use cube_core::{Challenge, ChallengeSpec, CubeSize, CubeState, Face, Move, StickerCube};
-use cube_solver::{
+use solvaus_hybridi::{
     face_turn_move_set, run_solver_lab, simplify_moves, wide_move_set, DeterministicSolver,
     SolutionCandidate, SolverBudget,
 };

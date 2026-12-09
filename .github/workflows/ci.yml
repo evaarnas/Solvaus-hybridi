@@ -54,7 +54,7 @@ jobs:
         run: cargo test --workspace
 
       - name: Test the gated reduction solver
-        run: cargo test -p cube_solver --features reduction
+        run: cargo test -p solvaus_hybridi --features reduction
 
       - name: WASM solver core compiles (wasm32)
         run: cargo build -p cube_wasm --lib --target wasm32-unknown-unknown
@@ -72,11 +72,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Replay-verified reduction corpus (4x4-8x8)
         run: >-
-          cargo test --release -p cube_solver --features reduction
+          cargo test --release -p solvaus_hybridi --features reduction
           reduction::finish::tests::full_solve_sizes -- --ignored --exact --nocapture
       - name: Replay-verified large reduction corpus (9x9-11x11)
         run: >-
-          cargo test --release -p cube_solver --features reduction
+          cargo test --release -p solvaus_hybridi --features reduction
           reduction::finish::tests::big_sizes -- --ignored --exact --nocapture
       - name: WASM integration reduction replay (4x4-5x5)
         run: >-

@@ -1,12 +1,12 @@
 [package]
-name = "cube-solver"
+name = "solvaus-hybridi"
 version = "0.2.26"
 description = "Solvaus-hybridi — N×N cube solver studio"
 authors = ["Adam Nolle et al"]
 edition = "2021"
 
 [lib]
-name = "cube_solver_lib"
+name = "solvaus_hybridi_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]

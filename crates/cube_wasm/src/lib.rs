@@ -1,11 +1,11 @@
-//! WebAssembly bridge exposing the real `cube_core` model and `cube_solver`
+//! WebAssembly bridge exposing the real `cube_core` model and `solvaus_hybridi`
 //! engines to the web UI. Single-threaded (the `parallel` feature of
-//! `cube_solver` is disabled), so the solver race runs sequentially in the
+//! `solvaus_hybridi` is disabled), so the solver race runs sequentially in the
 //! browser — same results, just serial.
 #![cfg_attr(target_env = "msvc", allow(linker_messages))]
 
 use cube_core::{Axis, Color, CubeSize, CubeState, Face, Move, StickerCube};
-use cube_solver::{run_solver_lab_tiered, wide_move_set, SolverBudget};
+use solvaus_hybridi::{run_solver_lab_tiered, wide_move_set, SolverBudget};
 use std::time::Duration;
 use wasm_bindgen::prelude::*;
 
@@ -44,12 +44,12 @@ fn axis_index(a: Axis) -> u8 {
 thread_local! {
     /// The two-phase 3×3 solver builds a few MB of lookup tables once; cache it on
     /// the (single) worker thread so only the first solve pays the build cost.
-    static KOCIEMBA: std::cell::OnceCell<cube_solver::kociemba::search::Solver> =
+    static KOCIEMBA: std::cell::OnceCell<solvaus_hybridi::kociemba::search::Solver> =
         const { std::cell::OnceCell::new() };
 }
 
-fn with_kociemba<R>(f: impl FnOnce(&cube_solver::kociemba::search::Solver) -> R) -> R {
-    KOCIEMBA.with(|c| f(c.get_or_init(cube_solver::kociemba::search::Solver::new)))
+fn with_kociemba<R>(f: impl FnOnce(&solvaus_hybridi::kociemba::search::Solver) -> R) -> R {
+    KOCIEMBA.with(|c| f(c.get_or_init(solvaus_hybridi::kociemba::search::Solver::new)))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -262,7 +262,7 @@ impl CubeLab {
     /// as `solve`, or `None` if conversion/solve fails (then `solve` falls back).
     fn try_kociemba(&mut self) -> Option<String> {
         let solution =
-            with_kociemba(|s| cube_solver::kociemba::cube3::solve_sticker(&self.cube, s))?;
+            with_kociemba(|s| solvaus_hybridi::kociemba::cube3::solve_sticker(&self.cube, s))?;
         let size = cube_core::CubeSize::new(3).ok()?;
         let mut moves_json: Vec<serde_json::Value> = Vec::new();
         let mut notation: Vec<String> = Vec::new();
@@ -310,10 +310,10 @@ impl CubeLab {
     fn try_reduction(&mut self) -> Option<String> {
         // Let the solve run until it finishes or the user cancels it. The worker
         // can be terminated by the UI; native callers cancel through the control.
-        let control = cube_solver::reduction::ReductionControl::unlimited();
+        let control = solvaus_hybridi::reduction::ReductionControl::unlimited();
         #[cfg(target_arch = "wasm32")]
         {
-            return cube_solver::reduction::with_progress_observer(
+            return solvaus_hybridi::reduction::with_progress_observer(
                 |percent| post_solve_progress(percent),
                 || self.try_reduction_with_control(&control),
             );
@@ -324,12 +324,12 @@ impl CubeLab {
 
     fn try_reduction_with_control(
         &mut self,
-        control: &cube_solver::reduction::ReductionControl,
+        control: &solvaus_hybridi::reduction::ReductionControl,
     ) -> Option<String> {
         let original = self.cube.clone();
         let mut work = original.clone();
         let solution = with_kociemba(|s| {
-            cube_solver::reduction::solve_reduction_with_control(&mut work, s, control)
+            solvaus_hybridi::reduction::solve_reduction_with_control(&mut work, s, control)
         })
         .ok()?;
         if !work.is_solved() {
@@ -509,7 +509,7 @@ impl CubeLab {
 /// the Web Worker. Tauri owns the control handle so Cancel can cooperatively stop
 /// CPU work instead of merely ignoring a stale result.
 #[cfg(not(target_arch = "wasm32"))]
-pub use cube_solver::reduction::ReductionControl as NativeReductionControl;
+pub use solvaus_hybridi::reduction::ReductionControl as NativeReductionControl;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn native_reduction_control(_n: usize) -> NativeReductionControl {

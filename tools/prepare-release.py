@@ -105,7 +105,7 @@ def release_is_current(version: str, version_code: int, tag: str, notes: Path) -
             return False
         if not notes.is_file():
             return False
-        local_names = {"cube_core", "cube_solver", "cube_wasm", "solver_lab_app", "solver_store", "cube-solver"}
+        local_names = {"cube_core", "solvaus_hybridi", "cube_wasm", "solver_lab_app", "solver_store", "solvaus-hybridi"}
         for lock_path in (ROOT / "Cargo.lock", ROOT / "src-tauri" / "Cargo.lock"):
             lock = tomllib.loads(lock_path.read_text(encoding="utf-8"))
             if any(package["version"] != version for package in lock["package"] if package["name"] in local_names):

@@ -1,9 +1,9 @@
 //! Persistent solve history.
 
 use cube_core::CubeSize;
-use cube_solver::SolutionCandidate;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
+use solvaus_hybridi::SolutionCandidate;
 use std::path::Path;
 use thiserror::Error;
 

@@ -2,10 +2,10 @@ use cube_core::{
     Challenge, ChallengeSpec, Color, CubeError, CubeSize, CubeState, Face, FaceSample, Move,
     StickerCube,
 };
-use cube_solver::{
+use eframe::egui;
+use solvaus_hybridi::{
     run_solver_lab_observed, SolutionCandidate, SolverBudget, SolverRun, WorkerEvent,
 };
-use eframe::egui;
 use solver_store::{SolveRecord, SolveStore};
 use std::path::PathBuf;
 use std::sync::mpsc;

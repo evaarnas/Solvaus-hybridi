@@ -270,8 +270,8 @@ jobs:
           rm -rf /tmp/cube-deb "$PACK_DIR" flatpak-build flatpak-repo flatpak-install-test
           mkdir -p /tmp/cube-deb "$PACK_DIR"
           dpkg-deb -x "${debs[0]}" /tmp/cube-deb
-          deb_binary="$(find /tmp/cube-deb -type f -name cube-solver -perm -111 -print -quit)"
-          [[ -n "$deb_binary" ]] || { echo 'intermediate deb payload is missing cube-solver' >&2; exit 1; }
+          deb_binary="$(find /tmp/cube-deb -type f -name solvaus-hybridi -perm -111 -print -quit)"
+          [[ -n "$deb_binary" ]] || { echo 'intermediate deb payload is missing solvaus-hybridi' >&2; exit 1; }
           set +e
           WEBKIT_DISABLE_COMPOSITING_MODE=1 timeout 12s xvfb-run -a "$deb_binary" >/tmp/Solvaus-deb.log 2>&1
           rc=$?
@@ -294,7 +294,7 @@ jobs:
             flatpak-build "$PACK_DIR/com.gmail.solvaus.hybridi.yml"
           desktop-file-validate "flatpak-build/files/share/applications/$APP_ID.desktop"
           appstreamcli validate --pedantic --explain "flatpak-build/files/share/metainfo/$APP_ID.metainfo.xml"
-          machine="$(readelf -h flatpak-build/files/bin/cube-solver | awk -F: '/Machine:/{gsub(/^[ \t]+/,"",$2); print $2}')"
+          machine="$(readelf -h flatpak-build/files/bin/solvaus-hybridi | awk -F: '/Machine:/{gsub(/^[ \t]+/,"",$2); print $2}')"
           [[ "$machine" == 'Advanced Micro Devices X86-64' ]] || { echo "unexpected Flatpak payload machine: $machine" >&2; exit 1; }
           flatpak build-bundle --arch=x86_64 \
             --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo \
@@ -304,7 +304,7 @@ jobs:
           [[ "$(flatpak info --user --show-ref "$APP_ID")" == "app/$APP_ID/x86_64/$FLATPAK_BRANCH" ]]
           [[ "$(flatpak info --user --show-runtime "$APP_ID")" == "org.gnome.Platform/x86_64/$RUNTIME_VERSION" ]]
           flatpak run --user --command=sh "$APP_ID" -c \
-            'ldd /app/bin/cube-solver > /tmp/Solvaus-ldd.txt; cat /tmp/Solvaus-ldd.txt; ! grep -F "not found" /tmp/Solvaus-ldd.txt'
+            'ldd /app/bin/solvaus-hybridi > /tmp/Solvaus-ldd.txt; cat /tmp/Solvaus-ldd.txt; ! grep -F "not found" /tmp/Solvaus-ldd.txt'
           flatpak info --user --show-permissions "$APP_ID" | tee /tmp/Solvaus-flatpak-permissions.txt
           ! grep -Eq 'shared=.*network|filesystems=.*home' /tmp/Solvaus-flatpak-permissions.txt
           set +e
@@ -341,14 +341,14 @@ jobs:
           plist="$app/Contents/Info.plist"
           [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")" == "$VERSION" ]]
           [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" == "$expected_identifier" ]]
-          archs="$(lipo -archs "$app/Contents/MacOS/cube-solver")"
+          archs="$(lipo -archs "$app/Contents/MacOS/solvaus-hybridi")"
           [[ "$archs" == *arm64* && "$archs" == *x86_64* ]] || {
             echo "universal binary missing an architecture: $archs" >&2
             exit 1
           }
           smoke_app() {
             local candidate="$1" label="$2" log="/tmp/Solvaus-${2}.log"
-            "$candidate/Contents/MacOS/cube-solver" >"$log" 2>&1 &
+            "$candidate/Contents/MacOS/solvaus-hybridi" >"$log" 2>&1 &
             local pid=$!
             sleep 10
             kill -0 "$pid" || { cat "$log"; echo "$label exited during startup smoke" >&2; exit 1; }
@@ -372,10 +372,10 @@ jobs:
           hdiutil attach -readonly -nobrowse -mountpoint /tmp/cube-dmg "${dmgs[0]}" >/tmp/hdiutil-attach.log
           trap 'hdiutil detach /tmp/cube-dmg -force >/dev/null 2>&1 || true' EXIT
           dmg_app="/tmp/cube-dmg/$app_name"
-          [[ -x "$dmg_app/Contents/MacOS/cube-solver" ]]
+          [[ -x "$dmg_app/Contents/MacOS/solvaus-hybridi" ]]
           [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$dmg_app/Contents/Info.plist")" == "$VERSION" ]]
           [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$dmg_app/Contents/Info.plist")" == "$expected_identifier" ]]
-          dmg_archs="$(lipo -archs "$dmg_app/Contents/MacOS/cube-solver")"
+          dmg_archs="$(lipo -archs "$dmg_app/Contents/MacOS/solvaus-hybridi")"
           [[ "$dmg_archs" == *arm64* && "$dmg_archs" == *x86_64* ]]
           if codesign --verify --deep --strict "$dmg_app" >/tmp/cube-dmg-app-codesign.log 2>&1; then
             echo 'unsigned draft unexpectedly contains a signed app inside the DMG' >&2
@@ -425,8 +425,8 @@ jobs:
           New-Item -ItemType Directory -Force $nsisDir | Out-Null
           $nsisProcess = Start-Process $nsis[0].FullName -ArgumentList "/S /D=$nsisDir" -Wait -PassThru
           if ($nsisProcess.ExitCode -ne 0) { throw "NSIS silent install failed: $($nsisProcess.ExitCode)" }
-          $nsisBinary = Get-ChildItem $nsisDir -Recurse -Filter cube-solver.exe | Select-Object -First 1
-          if (-not $nsisBinary) { throw 'NSIS installer did not install cube-solver.exe' }
+          $nsisBinary = Get-ChildItem $nsisDir -Recurse -Filter solvaus-hybridi.exe | Select-Object -First 1
+          if (-not $nsisBinary) { throw 'NSIS installer did not install solvaus-hybridi.exe' }
           Assert-X64Version $nsisBinary.FullName 'NSIS payload'
           Assert-StaysAlive $nsisBinary.FullName 'NSIS payload'
           New-Item -ItemType Directory -Force dist | Out-Null

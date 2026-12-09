@@ -1,7 +1,7 @@
 [workspace]
 members = [
     "crates/cube_core",
-    "crates/cube_solver",
+    "crates/solvaus_hybridi",
     "crates/solver_store",
     "crates/solver_lab_app",
     "crates/cube_wasm",

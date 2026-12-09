@@ -3,7 +3,7 @@ use std::io::Write;
 use std::time::Instant;
 
 use cube_core::{Challenge, ChallengeSpec, CubeSize, CubeSnapshot, CubeState, StickerCube};
-use cube_solver::kociemba::search::Solver;
+use solvaus_hybridi::kociemba::search::Solver;
 
 fn main() {
     let mut args = std::env::args();
@@ -64,9 +64,9 @@ fn benchmark() {
         let start = Instant::now();
 
         let result = if size.get() == 3 {
-            cube_solver::kociemba::cube3::solve_sticker(&cube, &solver)
+            solvaus_hybridi::kociemba::cube3::solve_sticker(&cube, &solver)
         } else {
-            cube_solver::reduction::solve_reduction(&mut cube, &solver)
+            solvaus_hybridi::reduction::solve_reduction(&mut cube, &solver)
         };
 
         match result {
@@ -161,7 +161,7 @@ fn solve_state(size: usize, input: &str) {
 
     let start = Instant::now();
 
-    match cube_solver::reduction::solve_reduction(&mut cube, &solver) {
+    match solvaus_hybridi::reduction::solve_reduction(&mut cube, &solver) {
         Some(moves) => {
             let elapsed = start.elapsed();
 
