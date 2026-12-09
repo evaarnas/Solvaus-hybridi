@@ -1,0 +1,23 @@
+# Solvaus-hybridi v0.2.26
+
+- Fixed lane progress indicator on small cubes.
+- Keep screen on.
+- Disabled anti-screensaver/lock in desktop builds.
+- Disable all (but certain) fields while solving.
+- Added not allowed sign to disabled fields.
+- Made the buttons more "responsive".
+- Added elapsed time to animation.
+- Adjusted the speed ramp a bit.
+- Animate turns for cubes up to 21x21x21, powered by Tuukka.
+- Allow two lines in the animation caption on Android.
+- Prevent inadvertent tapping on Android.
+- Hide build your scramble with cubes sized 4 and up, since it's not working.
+- Fixed paste solution to scramble.
+- Removed duplicate elapsed counter.
+- Enforced anti-tap.
+- Enforced the anti-tap a little bit more.
+- Added use last solution button.
+- Adjusted the status bar on Android.
+- Adjusted the layout of the status bar.
+- Added check for gullicube.
+- Added check for gullicube for Play Store, too.
